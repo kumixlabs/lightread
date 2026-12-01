@@ -7,7 +7,6 @@
   ],
   "permissions": [
     "core:default",
-    "core:event:default",
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
     "dialog:allow-open",
@@ -16,7 +15,6 @@
     "opener:allow-open-path",
     "opener:default",
     "updater:default",
-    "process:allow-restart",
     "process:default"
   ]
 }

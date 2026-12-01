@@ -2,6 +2,14 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## 0.2.8 - 01-12-2026
+
+### Changed
+
+- **macOS release & updater bundles**: updated `.github/workflows/release.yml` to target `--bundles dmg,app` on both Apple Silicon (`aarch64-apple-darwin`) and Intel (`x86_64-apple-darwin`) builds so macOS updater archives (`.app.tar.gz` + `.sig`) are generated alongside `.dmg` installers.
+- **CI workflows & repo config**: added `workspaces: src-tauri` to `Swatinem/rust-cache` and switched `release.yml` to `bun-version: latest` with `bun install --frozen-lockfile`, added `permissions` & `concurrency` guards to `lint.yml`, updated check descriptions/PR checklist to include unit tests, and fixed the global wildcard in `.github/CODEOWNERS` (`* @kumixlabs`).
+- **Tauri capabilities cleanup**: removed redundant `core:event:default` and `process:allow-restart` entries from `src-tauri/capabilities/default.json` (already included in `core:default` and `process:default`) and synced `LightRead-PRD.md`.
+
 ## 0.2.7 - 01-12-2026
 
 ### Changed

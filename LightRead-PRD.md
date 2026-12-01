@@ -2,7 +2,7 @@
 
 **Product:** LightRead\
 **Tagline:** Read. Edit. Preview. Nothing Else.\
-**Status:** Released (`v0.2.7`)\
+**Status:** Released (`v0.2.8`)\
 **Platforms:** Windows, macOS, Linux\
 **Primary Audience:** Anyone who needs to open, read, and lightly edit
 documents without launching a full code editor.
@@ -123,8 +123,8 @@ they should open a real editor.
 ## 5.1 Initial Release (0.1.0)
 
 **All three desktop platforms** — Windows, macOS, Linux. Built via
-GitHub Actions matrix (NSIS + portable exe, DMG per-arch, AppImage +
-deb); file associations registered per platform.
+GitHub Actions matrix (NSIS + portable exe, DMG + app updater bundle
+per-arch, AppImage + deb); file associations registered per platform.
 
 ## 5.2 Future Releases
 
@@ -587,14 +587,14 @@ Display-first.
 
 Keep minimal:
 
--   `core:default`, `core:event:default`, window fullscreen query/set
+-   `core:default` (includes `core:event:default`), window fullscreen
+    query/set
 -   `dialog:allow-open` (open file/folder), `dialog:allow-save` (Save As)
 -   `log:default`
 -   `opener:default` + `opener:allow-open-path` (external links /
     open-with)
 -   `updater:default` (signed release checks & downloads)
--   `process:default` + `process:allow-restart` (clean exit & updater
-    relaunch)
+-   `process:default` (clean exit & updater relaunch)
 
 Rust plugins in use: `tauri-plugin-dialog`, `tauri-plugin-opener`,
 `tauri-plugin-single-instance`, `tauri-plugin-updater`,
@@ -602,8 +602,9 @@ Rust plugins in use: `tauri-plugin-dialog`, `tauri-plugin-opener`,
 rotating file in the OS log dir).
 
 Build/release: GitHub Actions (`.github/workflows/release.yml`) matrix —
-Windows (NSIS + portable exe), macOS (DMG, aarch64 + x86_64, ad-hoc
-signing until a Developer ID exists), Linux (AppImage + deb).
+Windows (NSIS + portable exe), macOS (DMG + app updater bundle,
+aarch64/x86_64, ad-hoc signing until a Developer ID exists), Linux
+(AppImage + deb).
 
 Adding any permission requires justification in the PR.
 
