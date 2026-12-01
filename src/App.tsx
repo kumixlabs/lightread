@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { check } from "@tauri-apps/plugin-updater";
 import { FileUp, FolderDown } from "lucide-react";
 
-import { TooltipProvider } from "@kumix/ui/ui/tooltip";
+import { TooltipProvider } from "@kumix/ui/motion/tooltip";
 import { AppShell } from "@/components/layout/app-shell";
 import { useFileWatcher } from "@/hooks/use-file-watcher";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
@@ -74,18 +73,47 @@ export default function App() {
                 return {
                   recents: mergedRecents.sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)),
                   settings: { ...current.settings, ...(diskState.settings ?? {}) },
-                  sessionRootPath: current.sessionRootPath ?? diskState.sessionRootPath ?? null,
+                  sessionRootPath:
+                    current.sessionRootPath ??
+                    (typeof diskState.sessionRootPath === "string"
+                      ? toPosix(diskState.sessionRootPath)
+                      : null),
                   sessionTabs:
                     current.sessionTabs.length > 0
                       ? current.sessionTabs
-                      : (diskState.sessionTabs ?? []),
-                  sessionActive: current.sessionActive ?? diskState.sessionActive ?? null,
+                      : Array.isArray(diskState.sessionTabs)
+                        ? diskState.sessionTabs
+                            .filter((t: unknown): t is string => typeof t === "string")
+                            .map(toPosix)
+                        : [],
+                  sessionActive:
+                    current.sessionActive ??
+                    (typeof diskState.sessionActive === "string"
+                      ? toPosix(diskState.sessionActive)
+                      : null),
                 };
               });
             }
           }
         } catch (e) {
           console.warn("[lightread] failed to sync disk config on startup:", e);
+        }
+
+        // Silent update check once per launch after disk settings sync so
+        // `settings.autoUpdate` reflects config.json before auto-downloading.
+        if (!cancelled) {
+          void (async () => {
+            const available = await useStore
+              .getState()
+              .checkForUpdates()
+              .catch(() => false);
+            if (available && !cancelled && useStore.getState().settings.autoUpdate) {
+              void useStore
+                .getState()
+                .installUpdate()
+                .catch(() => {});
+            }
+          })();
         }
       }
 
@@ -170,29 +198,6 @@ export default function App() {
     return () => unlisten?.();
   }, []);
 
-  // Silent update check once per launch; result surfaces in the status bar.
-  useEffect(() => {
-    let cancelled = false;
-    check()
-      .then((u) => {
-        if (cancelled || !u?.available) return;
-        useStore.setState({ updateAvailable: u.version });
-        // Automatic update (toggleable in Settings): download + install +
-        // relaunch in the background. installUpdate holds the relaunch if any
-        // tab is dirty.
-        if (useStore.getState().settings.autoUpdate) {
-          void useStore
-            .getState()
-            .installUpdate()
-            .catch(() => {});
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // Intercept window close: prompt for unsaved tabs before exit.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -255,7 +260,7 @@ export default function App() {
 
   return (
     <TooltipProvider delay={300}>
-      <div className="relative h-screen w-screen overflow-hidden">
+      <div className="relative h-full w-full overflow-hidden">
         <AppShell />
         {isDragOver && (
           <div className="fade-in-0 animate-in border-primary bg-background/85 pointer-events-none absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 border-2 border-dashed backdrop-blur-sm duration-150">

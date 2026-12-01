@@ -38,18 +38,20 @@ Run all of these before committing:
 
 ```bash
 bun run lint         # biome check
-bun run types:check  # tsc --noEmit
+bun run types:check  # tsc -b
+bun test             # bun unit tests
 bun run build        # tsc -b && vite build
 cargo check          # in src-tauri/
+cargo test           # in src-tauri/
 ```
 
 ## Project Rules
 
 Read [AGENTS.md](./AGENTS.md) for the full architecture notes. The non-negotiables:
 
-1. **Plain-text editing only.** No WYSIWYG, no Monaco/CodeMirror/TipTap. Highlighted views are read-only; editing is always a plain textarea.
+1. **Plain-text editing only.** No WYSIWYG, no Monaco/CodeMirror/TipTap. Highlighted/rendered views stay read-only; editing is always a plain textarea.
 2. **Never execute user files.** No terminal, no eval. HTML/SVG previews only in `sandbox=""` iframes.
-3. **Writes only via Rust `write_text_file`.** No fs plugin, no delete/rename.
+3. **Filesystem mutations only via explicit Rust commands** (`write_text_file`, `create_file`, `create_dir`, `rename_path`, `delete_path` via OS trash). No fs plugin ACL, no irreversible deletes.
 4. **Never lose user input.** Save failures keep dirty state; external-change conflicts prompt, never silently overwrite.
 5. **No new runtime dependency** unless stdlib/platform truly cannot do it.
 6. **Scope**: reader/editor. No IDE features (LSP, git client, plugin marketplace). Media playback is preview-only.

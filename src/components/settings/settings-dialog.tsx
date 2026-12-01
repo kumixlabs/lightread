@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { check } from "@tauri-apps/plugin-updater";
 import {
   CheckCircle2,
   Download,
@@ -14,21 +13,17 @@ import {
   Type,
 } from "lucide-react";
 
-import { Button } from "@kumix/ui/ui/button";
+import { BubbleSlider } from "@kumix/ui/motion/range-slider-bubble";
 import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxTrigger,
-  ComboboxValue,
-} from "@kumix/ui/ui/combobox";
+  MorphSelect,
+  MorphSelectContent,
+  MorphSelectItem,
+  MorphSelectTrigger,
+  MorphSelectValue,
+} from "@kumix/ui/motion/select-morph";
+import { Switch } from "@kumix/ui/motion/switch";
+import { Button } from "@kumix/ui/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@kumix/ui/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kumix/ui/ui/select";
-import { Slider } from "@kumix/ui/ui/slider";
-import { Switch } from "@kumix/ui/ui/switch";
 import { formatBytes } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 import type { CodeTheme } from "@/types";
@@ -46,11 +41,6 @@ const CODE_THEME_OPTIONS: { value: CodeTheme; label: string }[] = [
   { value: "catppuccin-latte", label: "Catppuccin Latte" },
   { value: "monokai", label: "Monokai" },
 ];
-
-const MARKDOWN_MODE_LABELS: Record<"source" | "preview", string> = {
-  source: "Editable source",
-  preview: "Rendered preview",
-};
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -109,39 +99,38 @@ export function SettingsDialog() {
         <div className="max-h-[70vh] overflow-y-auto px-5 pb-4">
           <SectionTitle>Editor</SectionTitle>
           <SettingRow icon={Type} label="Font size" hint={`${settings.fontSize}px`}>
-            <div className="w-40">
-              <Slider
-                value={[settings.fontSize]}
-                onValueChange={(v) =>
-                  updateSettings({
-                    fontSize: Array.isArray(v) ? (v[0] ?? 14) : v,
-                  })
-                }
+            <div className="w-52">
+              <BubbleSlider
+                aria-label="Font size"
+                value={settings.fontSize}
+                onValueChange={(fontSize) => updateSettings({ fontSize })}
                 min={10}
                 max={28}
                 step={1}
+                format={(v) => `${v}px`}
+                className="h-12 px-3 pb-3"
               />
             </div>
           </SettingRow>
           <div className="border-border border-t" />
           <SettingRow icon={Ruler} label="Line height" hint={`${settings.lineHeight.toFixed(2)}`}>
-            <div className="w-40">
-              <Slider
-                value={[settings.lineHeight]}
-                onValueChange={(v) =>
-                  updateSettings({
-                    lineHeight: Array.isArray(v) ? (v[0] ?? 1.75) : v,
-                  })
-                }
+            <div className="w-52">
+              <BubbleSlider
+                aria-label="Line height"
+                value={settings.lineHeight}
+                onValueChange={(lineHeight) => updateSettings({ lineHeight })}
                 min={1}
                 max={3}
                 step={0.05}
+                format={(v) => v.toFixed(2)}
+                className="h-12 px-3 pb-3"
               />
             </div>
           </SettingRow>
           <div className="border-border border-t" />
           <SettingRow icon={Type} label="Line numbers" hint="Show line numbers in code viewer">
             <Switch
+              ariaLabel="Line numbers"
               checked={settings.showLineNumbers}
               onCheckedChange={(v) => updateSettings({ showLineNumbers: v })}
             />
@@ -149,6 +138,7 @@ export function SettingsDialog() {
           <div className="border-border border-t" />
           <SettingRow icon={Type} label="Word wrap" hint="Wrap long lines">
             <Switch
+              ariaLabel="Word wrap"
               checked={settings.wordWrap}
               onCheckedChange={(v) => updateSettings({ wordWrap: v })}
             />
@@ -156,6 +146,7 @@ export function SettingsDialog() {
           <div className="border-border border-t" />
           <SettingRow icon={Type} label="Auto refresh" hint="Reload files on external change">
             <Switch
+              ariaLabel="Auto refresh"
               checked={settings.autoRefresh}
               onCheckedChange={(v) => updateSettings({ autoRefresh: v })}
             />
@@ -163,7 +154,7 @@ export function SettingsDialog() {
           <div className="border-border border-t" />
           <SettingRow icon={Save} label="Markdown default mode" hint="Initial mode for .md files">
             <div className="w-52">
-              <Select
+              <MorphSelect
                 value={settings.markdownDefaultMode}
                 onValueChange={(v) =>
                   updateSettings({
@@ -171,56 +162,35 @@ export function SettingsDialog() {
                   })
                 }
               >
-                <SelectTrigger size="sm" className="w-full">
-                  <SelectValue>
-                    {(val) => MARKDOWN_MODE_LABELS[val as "source" | "preview"] ?? val}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="source">Editable source</SelectItem>
-                  <SelectItem value="preview">Rendered preview</SelectItem>
-                </SelectContent>
-              </Select>
+                <MorphSelectTrigger>
+                  <MorphSelectValue />
+                </MorphSelectTrigger>
+                <MorphSelectContent>
+                  <MorphSelectItem value="source">Editable source</MorphSelectItem>
+                  <MorphSelectItem value="preview">Rendered preview</MorphSelectItem>
+                </MorphSelectContent>
+              </MorphSelect>
             </div>
           </SettingRow>
 
           <SectionTitle>Code Theme</SectionTitle>
           <SettingRow icon={Palette} label="Syntax highlighting" hint="Shiki color scheme">
             <div className="w-52">
-              <Combobox
-                items={CODE_THEME_OPTIONS}
-                value={
-                  CODE_THEME_OPTIONS.find((o) => o.value === settings.codeTheme) ??
-                  CODE_THEME_OPTIONS[0]
-                }
-                onValueChange={(item) => {
-                  if (item) updateSettings({ codeTheme: item.value });
-                }}
-                itemToStringLabel={(item) => item?.label ?? ""}
-                itemToStringValue={(item) => item?.value ?? ""}
+              <MorphSelect
+                value={settings.codeTheme}
+                onValueChange={(v) => updateSettings({ codeTheme: v as CodeTheme })}
               >
-                <ComboboxTrigger className="border-input bg-background hover:bg-accent/50 flex h-8 w-full items-center justify-between rounded-md border px-3 py-1.5 text-xs shadow-xs">
-                  <ComboboxValue placeholder="Select theme...">
-                    {(item) => item?.label}
-                  </ComboboxValue>
-                </ComboboxTrigger>
-                <ComboboxContent align="end" className="w-56">
-                  <ComboboxInput
-                    placeholder="Search theme..."
-                    showTrigger={false}
-                    showClear
-                    className="text-xs"
-                  />
-                  <ComboboxList>
-                    <ComboboxEmpty>No theme found</ComboboxEmpty>
-                    {CODE_THEME_OPTIONS.map((item) => (
-                      <ComboboxItem key={item.value} value={item} className="text-xs">
-                        {item.label}
-                      </ComboboxItem>
-                    ))}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
+                <MorphSelectTrigger>
+                  <MorphSelectValue placeholder="Select theme..." />
+                </MorphSelectTrigger>
+                <MorphSelectContent className="**:[[role=listbox]]:max-h-44 **:[[role=listbox]]:overflow-y-auto **:[[role=listbox]]:overscroll-none">
+                  {CODE_THEME_OPTIONS.map((item) => (
+                    <MorphSelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </MorphSelectItem>
+                  ))}
+                </MorphSelectContent>
+              </MorphSelect>
             </div>
           </SettingRow>
 
@@ -231,6 +201,7 @@ export function SettingsDialog() {
             hint="Check on launch, download & install in the background, restart when ready"
           >
             <Switch
+              ariaLabel="Auto-update"
               checked={settings.autoUpdate}
               onCheckedChange={(v) => updateSettings({ autoUpdate: v })}
             />
@@ -268,15 +239,15 @@ function UpdateCheckerRow() {
   const updateProgress = useStore((s) => s.updateProgress);
   const updatePendingRestart = useStore((s) => s.updatePendingRestart);
   const updateError = useStore((s) => s.updateError);
+  const checkForUpdates = useStore((s) => s.checkForUpdates);
   const installUpdate = useStore((s) => s.installUpdate);
 
   const handleCheckUpdate = async () => {
     setStatus("checking");
     setCheckError(null);
     try {
-      const update = await check();
-      useStore.setState({ updateAvailable: update?.available ? update.version : null });
-      setStatus(update?.available ? "idle" : "latest");
+      const available = await checkForUpdates();
+      setStatus(available ? "idle" : "latest");
     } catch (err) {
       setStatus("idle");
       setCheckError(err instanceof Error ? err.message : "Failed to check for updates");
@@ -292,11 +263,11 @@ function UpdateCheckerRow() {
         : updateError
           ? updateError
           : updateProgress
-            ? `Downloading & installing — ${formatBytes(updateProgress.received)}${
+            ? `Downloading update — ${formatBytes(updateProgress.received)}${
                 updateProgress.total ? ` / ${formatBytes(updateProgress.total)}` : ""
               }`
             : updatePendingRestart
-              ? `v${updateAvailable} installed — restart to finish`
+              ? `v${updateAvailable} downloaded — restart to install`
               : updateAvailable
                 ? `Update available: v${updateAvailable}`
                 : status === "latest"

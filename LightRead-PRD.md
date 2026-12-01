@@ -2,7 +2,7 @@
 
 **Product:** LightRead\
 **Tagline:** Read. Edit. Preview. Nothing Else.\
-**Status:** Implementation complete — pre-release\
+**Status:** Released (`v0.2.7`)\
 **Platforms:** Windows, macOS, Linux\
 **Primary Audience:** Anyone who needs to open, read, and lightly edit
 documents without launching a full code editor.
@@ -71,7 +71,7 @@ LightRead reduces this to:
 3.  Edit plain-text files the way Notepad does.
 4.  Render Markdown as a readable document.
 5.  Toggle Markdown between source (editable) and preview.
-6.  Read-only syntax-highlighted viewing for code files.
+6.  Syntax-highlighted viewing for code files (with opt-in plain-text Edit mode).
 7.  View images, SVG, and HTML safely.
 8.  Tabs for multiple open files, with unsaved-change indicators.
 9.  Quick open, file-tree filtering, find-in-file (with replace),
@@ -166,8 +166,10 @@ Use latest stable versions at implementation time.
 ## 7.1 Documents First
 
 The app is optimized for reading and lightly editing documents —
-Markdown, text, notes, logs, configs. Code viewing exists, but code is
-read-only: LightRead is not where software gets written.
+Markdown, text, notes, logs, configs. Code viewing defaults to a
+read-only syntax-highlighted view, with an optional plain-text Edit
+toggle for quick tweaks (still not a full IDE or software development
+environment).
 
 ## 7.2 Simple Editing
 
@@ -263,8 +265,8 @@ Opens each file in its own tab, activates the last.
 │ Explorer  │ ┌────────────────────────────────────────────┐   │
 │ (file     │ │ Active document                              │   │
 │  tree,    │ │ - edit surface OR rendered preview           │   │
-│  filter,  │ │ - or read-only viewer (code/image/svg/html)  │   │
-│  recents) │ └────────────────────────────────────────────┘   │
+│  filter)  │ │ - or highlighted/media/unsupported viewer    │   │
+│           │ └────────────────────────────────────────────┘   │
 ├───────────┴──────────────────────────────────────────────────┤
 │ Status bar: path, size, lines, words/chars, cursor, encoding │
 └──────────────────────────────────────────────────────────────┘
@@ -284,7 +286,8 @@ Opens each file in its own tab, activates the last.
 -   Filter box filters the tree by name.
 -   Ignore well-known heavy directories (`.git`, `node_modules`,
     `target`, `dist`, etc.).
--   Recents section: recent files and folders with clear-all.
+-   Recents available on the welcome screen and via the Quick Recent
+    dialog (`Ctrl+R`).
 -   Single click opens file; directory icon toggles expansion.
 -   Live tree: external deletes/renames/creates appear automatically
     (recursive workspace watch, debounced).
@@ -298,17 +301,17 @@ Opens each file in its own tab, activates the last.
 
 A single registry decides, per filename, the `viewerType`:
 
-| viewerType    | Behavior                                  | Editable |
-| ------------- | ----------------------------------------- | -------- |
-| `markdown`    | Source (textarea) ↔ Preview (rendered)    | Yes      |
-| `text`        | Plain textarea                            | Yes      |
-| `code`        | Shiki-highlighted read-only view          | No       |
-| `csv`         | Table view (read-only)                    | No       |
-| `image`       | Image viewer (zoom/fit)                   | No       |
-| `svg`         | Preview ↔ Source                          | No       |
-| `media`       | Native `<audio>`/`<video>` preview player | No       |
-| `html`        | Sandboxed preview ↔ Source                | No       |
-| `unsupported` | Message + open-with-default-app action    | No       |
+| viewerType    | Behavior                                      | Editable           |
+| ------------- | --------------------------------------------- | ------------------ |
+| `markdown`    | Source (textarea) ↔ Preview (rendered)        | Yes                |
+| `text`        | Plain textarea                                | Yes                |
+| `code`        | Shiki-highlighted view ↔ Source (textarea)    | Source edit toggle |
+| `csv`         | Table view ↔ Source (textarea)                | Source edit toggle |
+| `image`       | Image viewer (zoom/fit)                       | No                 |
+| `svg`         | Preview ↔ Highlighted source (Edit toggle)    | Source edit toggle |
+| `media`       | Native `<audio>`/`<video>` preview player     | No                 |
+| `html`        | Sandboxed preview ↔ Highlighted source (Edit) | Source edit toggle |
+| `unsupported` | Message + open-in-default-app action          | No                 |
 
 Detection order:
 
@@ -317,7 +320,7 @@ Detection order:
 3.  Fallbacks: known image ext → `image` viewer; known audio/video ext →
     `media` viewer; otherwise binary sniff → `unsupported`; else `text`.
 
-**Editable set** = `markdown` + `text` (see §14).
+**Editable set** = all text-based viewers (`markdown`, `text`, `code`, `csv`, `svg`, `html`) via plain-text `TextEditor`, unless read-only (`>10 MB` truncated or lossy non-UTF-8). See §14.
 
 ---
 
@@ -344,38 +347,40 @@ Detection order:
 -   Notepad-style editing surface: monospace, optional word wrap,
     no highlighting.
 
-## 13.3 Code / Data (read-only viewing)
+## 13.3 Code / Data (highlighted view + plain-text edit toggle)
 
-Highlighted read-only viewing for: TypeScript/JavaScript, JSON/JSON5,
-YAML, TOML, XML, HTML, CSS variants, Vue/Svelte/Astro, PHP, Python,
-Ruby, Go, Rust, Java, Kotlin, C# and the usual backend/systems/shell/
-query languages. Editing these in LightRead is out of scope.
+Highlighted viewing (with optional plain-text **Edit** toggle) for:
+TypeScript/JavaScript, JSON/JSON5, YAML, TOML, XML, HTML, CSS variants,
+Vue/Svelte/Astro, PHP, Python, Ruby, Go, Rust, Java, Kotlin, C# and the
+usual backend/systems/shell/query languages.
 
-Minified JSON under 2 MB is pretty-printed for display.
+Minified JSON under 2 MB is pretty-printed for display only (edit
+surface preserves original bytes).
 
 ## 13.4 CSV / TSV
 
 `.csv`/`.tsv` render as a table (sticky header, alternating rows,
-delimiter auto-detected). Read-only.
+delimiter auto-detected) with a **Source** toggle to edit plain text.
 
 ## 13.5 Images
 
 `.png .jpg .jpeg .webp .gif .bmp .ico .avif .tiff` — zoom, fit,
-actual size, background checkerboard for transparency.
+actual size.
 
 ## 13.6 SVG
 
-Preview (rendered) ↔ Source (highlighted XML), both read-only.
+Preview (rendered in `sandbox=""` iframe) ↔ Source (highlighted XML,
+with plain-text Edit toggle).
 
 ## 13.7 HTML
 
 Sandboxed preview (`sandbox=""` iframe, no scripts) ↔ Source
-(highlighted), both read-only.
+(highlighted HTML, with plain-text Edit toggle).
 
 ## 13.8 Unsupported
 
-Binary/unknown files show metadata (name, size, type) and an
-**Open in default app** button.
+Binary/unknown files show metadata (name, size) and an
+**Open Externally** button.
 
 ---
 
@@ -392,8 +397,13 @@ Binary/unknown files show metadata (name, size, type) and an
 
 ## 14.2 Which Files Are Editable
 
--   `markdown` and `text` viewer types only.
--   Everything else is read-only. No exceptions.
+-   All text-based viewer types (`markdown`, `text`, `code`, `csv`,
+    `html`, `svg`) when loaded as valid UTF-8 and under the 10 MB
+    truncation limit.
+-   Rendered/highlighted/table views remain read-only; editing always
+    happens inside the plain `TextEditor` textarea.
+-   Binary, `image`, `media`, `unsupported`, truncated (`>10 MB`), and
+    lossy (non-UTF-8) files are strictly read-only.
 
 ## 14.3 Dirty State and Saving
 
@@ -429,41 +439,42 @@ Binary/unknown files show metadata (name, size, type) and an
 
 ---
 
-# 15. Viewer UX (Read-Only Types)
+# 15. Viewer UX
 
 ## 15.1 Code Viewer
 
 -   Shiki-based highlighting, themes follow app theme (auto light/dark
     or fixed theme from settings).
--   Line numbers (setting), word wrap (setting), copy button.
+-   Line numbers (setting), word wrap (setting), copy button, Edit
+    toggle (plain-text `TextEditor`, disabled when read-only).
 -   Core languages load at startup; the rest load on demand.
--   No folding, no minimap, no editing.
+-   Highlighted view has no folding, no minimap, and stays read-only.
 
 ## 15.2 JSON Viewer
 
 Rendered as code (highlighted). Minified JSON under 2 MB is
-pretty-printed for display.
+pretty-printed for display only (edit surface preserves raw text).
 
 ## 15.3 Image Viewer
 
 -   Fit-to-window default; zoom in/out/actual-size; pan when zoomed;
-    wheel + Ctrl to zoom.
--   Checkerboard background for transparency.
--   File size shown; loading state for large images.
+    mouse wheel to zoom.
+-   Dimensions and file size shown; loading state for large images.
 
 ## 15.4 HTML / SVG Preview
 
 -   `iframe sandbox=""` with `srcDoc`. No script execution.
--   Source tab shows highlighted code.
+-   Source tab shows highlighted code with Edit toggle.
 
 ## 15.5 CSV Viewer
 
--   Table rendering per §13.4. Follows the font-size setting.
+-   Table rendering per §13.4 with sticky header and Source edit toggle.
+    Follows the font-size setting.
 
 ## 15.6 Unsupported Viewer
 
--   Icon + file name + size + detected type label.
--   Buttons: **Open in default app** (system opener), **Copy path**.
+-   Icon + file name + size.
+-   Action: **Open Externally** (system opener).
 
 ---
 
@@ -495,9 +506,10 @@ Sidebar filter-as-you-type on file names.
 ## 18.2 Search in Project
 
 -   `Ctrl+Shift+F` dialog.
--   Rust-side recursive content search, case-sensitive toggle.
--   Results grouped by file; click jumps to file. Skips ignored dirs,
-    dotfiles, binary and >5 MB files. Result cap 500.
+-   Rust-side recursive content search (`spawn_blocking`), case-sensitive toggle.
+-   Results grouped by file; click jumps to file and line. Skips ignored
+    directories, binary files, and >5 MB files (dotfiles are searchable).
+    Result cap 500.
 
 ## 18.3 Find in File
 
@@ -515,17 +527,22 @@ Display-first.
 
 # 20. Recent Files and Projects
 
--   Persisted (zustand persist): recents list with name, path, kind,
-    timestamp.
--   Shown on welcome screen and sidebar.
--   Clear-all action. Cap ~20 entries.
+-   Persisted (zustand persist + OS `config.json`): recents list with
+    name, path, isDir flag, timestamp.
+-   Shown on welcome screen (top 5 projects + top 5 files with inline
+    remove) and in the Quick Recent dialog (`Ctrl+R`).
+-   Independent caps: 20 directories and 50 files; workspace-internal
+    files are isolated from recents unless opened standalone.
 
 ---
 
 # 21. File Change Detection
 
--   Rust watcher (debounced ~500 ms) per open file.
--   Frontend event `file-changed` → per §14.4 conflict rules.
+-   Rust watcher (`notify-debouncer-mini`, debounced 500 ms) per open
+    file (`file-changed`) plus recursive workspace root watch
+    (`tree-changed`).
+-   Frontend event `file-changed` → per §14.4 conflict rules; self-writes
+    suppressed via timestamp window.
 -   Watcher stopped on tab close; all stopped on workspace change/exit.
 
 ---
@@ -570,14 +587,19 @@ Display-first.
 
 Keep minimal:
 
--   `core:default`, window fullscreen query/set
+-   `core:default`, `core:event:default`, window fullscreen query/set
 -   `dialog:allow-open` (open file/folder), `dialog:allow-save` (Save As)
+-   `log:default`
 -   `opener:default` + `opener:allow-open-path` (external links /
     open-with)
+-   `updater:default` (signed release checks & downloads)
+-   `process:default` + `process:allow-restart` (clean exit & updater
+    relaunch)
 
 Rust plugins in use: `tauri-plugin-dialog`, `tauri-plugin-opener`,
-`tauri-plugin-single-instance`, `tauri-plugin-log` (release builds log
-to a rotating file in the OS log dir).
+`tauri-plugin-single-instance`, `tauri-plugin-updater`,
+`tauri-plugin-process`, `tauri-plugin-log` (release builds log to a
+rotating file in the OS log dir).
 
 Build/release: GitHub Actions (`.github/workflows/release.yml`) matrix —
 Windows (NSIS + portable exe), macOS (DMG, aarch64 + x86_64, ad-hoc
@@ -596,9 +618,10 @@ globbing. `delete_path` moves to the OS trash (never a permanent delete).
 
 # 25. Theme and Typography
 
--   Light/dark/system. Follow OS by default.
--   Reader typography: font size setting (12–24 px), line height tuned
-    for prose; code/monospace surfaces use the code font size setting.
+-   Light/dark/system (cycled from the status bar). Follow OS by default.
+-   Typography: font size setting (10–28 px) and line height (1.00–3.00)
+    applied across Markdown preview, plain-text editor, code, and CSV
+    table viewers.
 -   Word wrap setting for text/code surfaces.
 
 ---
@@ -607,8 +630,7 @@ globbing. `delete_path` moves to the OS trash (never a permanent delete).
 
 -   All viewers support selecting and copying rendered text natively.
 -   Copy buttons: whole-file copy in code viewer; per-code-block copy
-    in Markdown preview.
--   Copy path actions in status bar / unsupported viewer.
+    in Markdown preview; hover `#` anchor copy on Markdown headings.
 
 ---
 
@@ -624,6 +646,7 @@ globbing. `delete_path` moves to the OS trash (never a permanent delete).
 | `Ctrl+Tab`       | Next tab                       |
 | `Ctrl+Shift+Tab` | Previous tab                   |
 | `Ctrl+P`         | Quick open                     |
+| `Ctrl+R`         | Open recent                    |
 | `Ctrl+F`         | Find in file                   |
 | `Ctrl+H`         | Find & replace                 |
 | `Ctrl+Shift+F`   | Search in project              |
@@ -654,14 +677,18 @@ globbing. `delete_path` moves to the OS trash (never a permanent delete).
 
 # 29. Application State
 
-Persisted (localStorage via zustand persist):
+Dual-persisted (`localStorage` via zustand persist + OS config directory
+`lightread/config.json`, plus `lightread/window-state.json` for window
+geometry):
 
--   `settings`: theme, fontSize, lineHeight, wordWrap, showLineNumbers,
-    codeTheme, autoRefresh, markdownDefaultMode, sidebarWidth. Deep-merged
-    with defaults on hydrate to keep newly added settings resilient.
--   `recents`.
--   `sessionTabs` / `sessionActive`: open-tab **paths** restored on
-    launch. Drafts (unsaved content) are never persisted.
+-   `settings`: `theme`, `fontSize`, `lineHeight`, `sidebarWidth`,
+    `showLineNumbers`, `wordWrap`, `autoRefresh`, `codeTheme`,
+    `markdownDefaultMode`, `autoUpdate`. Deep-merged with defaults on
+    hydrate to keep newly added settings resilient.
+-   `recents`: 20 dirs + 50 files cap.
+-   `sessionRootPath` / `sessionTabs` / `sessionActive`: open workspace
+    and tab **paths** restored on launch. Drafts (unsaved content) are
+    never persisted.
 
 Not persisted: file contents, dirty drafts, tree expansion.
 
@@ -671,24 +698,29 @@ Not persisted: file contents, dirty drafts, tree expansion.
 
 ```
 src/
-  stores/app-store.ts        — zustand store (tabs, drafts, settings, recents, session)
+  stores/app-store.ts        — zustand store (tabs, drafts, settings, recents, session, updater)
   lib/tauri-api.ts           — typed invoke wrappers
-  lib/file-types/registry.ts — detection
+  lib/file-types/registry.ts — detection & viewer routing
+  lib/shiki.ts               — shared Shiki highlighter singleton
+  lib/csv.ts                 — CSV/TSV parser
+  lib/utils.ts               — paths, slugger, find/replace helpers
   components/
-    layout/                  — shell, sidebar, status bar, welcome
-    explorer/                — file tree
-    tabs/                    — tab bar (dirty indicators)
-    navigation/              — quick open, find bar, project search, toolbar, breadcrumbs
-    viewers/                 — markdown, text-editor, code, csv, image, svg, html, unsupported
-    settings/                — settings dialog
-  hooks/                     — keyboard shortcuts, theme, file watcher
+    layout/                  — app shell, sidebar, status bar, welcome screen
+    explorer/                — file tree & inline rename/create nodes
+    tabs/                    — tab bar (drag reorder, middle-click close, context menu)
+    navigation/              — quick open, recent dialog, find bar, project search, toolbar, breadcrumbs
+    viewers/                 — router, markdown, text-editor, code, csv, image, svg, html, media, unsupported
+    settings/                — settings dialog & updater UI
+  hooks/                     — keyboard shortcuts, theme, dark mode, file watcher
 src-tauri/src/
-  lib.rs                     — commands + app wiring (single-instance)
-  filesystem.rs              — read_text_file, read_text_file_lossy,
-                               read_directory, get_file_metadata,
-                               file_exists, write_text_file
-  watchers.rs                — file change watching
-  search.rs                  — project content search
+  lib.rs                     — commands + plugins + single-instance + window lifecycle
+  filesystem.rs              — read_text_file, read_text_file_lossy, write_text_file,
+                               read_directory, get_file_metadata, file_exists,
+                               get_cli_args, create_file, create_dir, rename_path,
+                               delete_path, grant_asset_scope, read_app_config, write_app_config
+  watchers.rs                — file & recursive workspace watching
+  search.rs                  — async project content search
+  window_state.rs            — window geometry save/restore/reset
 ```
 
 ---
@@ -755,7 +787,8 @@ src-tauri/src/
     highlighted code blocks; raw HTML in Markdown is not rendered.
 5.  Local image in Markdown preview displays; relative link to another
     file opens that file in a tab; `https://` links open externally.
-6.  Code files open read-only with highlighting; typing does nothing.
+6.  Code files open in read-only highlighted view by default, with an
+    opt-in **Edit** toggle into the plain-text textarea.
 7.  No terminal, media player library, or module switcher anywhere in UI
     bundle. (Audio/video preview playback is allowed — see §11.)
 8.  External edit with no local changes reloads automatically; with
@@ -770,8 +803,9 @@ src-tauri/src/
 1.  **Plain text editing only.** No WYSIWYG, no rich text, no
     CodeMirror/Monaco/TipTap. A native textarea (or equivalent plain
     surface) is the editor.
-2.  **Code viewers stay read-only.** Never make `code` viewerType
-    editable.
+2.  **Highlighted/rendered views stay read-only.** Editing is always a
+    plain `<textarea>` (`TextEditor`), never inline inside syntax-highlighted
+    DOM, Monaco, or CodeMirror.
 3.  **Never execute user files.** No terminal, no eval, no script
     execution paths.
 4.  **No raw HTML in Markdown.** Strip it. HTML/SVG previews only in
@@ -800,7 +834,8 @@ src-tauri/src/
 -   All §34 items checked.
 -   §35 acceptance criteria verified manually on Windows. macOS/Linux
     binaries ship via CI but are best-effort until community testing.
--   `cargo check`, `bun run build`, `bun tauri build` all green.
+-   `bun run lint`, `bun run types:check`, `bun test`, `bun run build`,
+    `cargo check`, `cargo test`, `bun tauri build` all green.
 -   CHANGELOG updated.
 
 ---

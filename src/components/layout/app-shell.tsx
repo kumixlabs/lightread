@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { animate, useReducedMotion } from "motion/react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 
+import { EASE_DRAWER } from "@kumix/ui/lib/ease";
 import { Button } from "@kumix/ui/ui/button";
 import {
   Dialog,
@@ -21,6 +23,7 @@ import { Toolbar } from "@/components/navigation/toolbar";
 import { SettingsDialog } from "@/components/settings/settings-dialog";
 import { TabBar } from "@/components/tabs/tab-bar";
 import { ViewerRouter } from "@/components/viewers/viewer-router";
+import { cn } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
 function UnsavedChangesDialog() {
@@ -68,23 +71,53 @@ function SidebarPane({
 }) {
   const panelRef = useRef<PanelImperativeHandle | null>(null);
   const clampedWidth = Math.min(600, Math.max(200, width || 260));
+  const reduceMotion = useReducedMotion() ?? false;
+  const prevVisibleRef = useRef(visible);
+  const [animating, setAnimating] = useState(false);
 
-  // Sync panel size if store settings change (e.g. disk load or settings reset)
+  // Allow 0px while closed or transitioning so resize() isn't clamped at minSize.
+  const isTransitioning = animating || prevVisibleRef.current !== visible;
+  const allowZero = !visible || isTransitioning;
+
+  // Smoothly animate sidebar width when toggling visibility (Ctrl+B)
   useEffect(() => {
-    if (panelRef.current) {
-      const current = panelRef.current.getSize().inPixels;
-      if (Math.abs(current - clampedWidth) > 2) {
-        panelRef.current.resize(clampedWidth);
-      }
+    const panel = panelRef.current;
+    if (!panel || prevVisibleRef.current === visible) return;
+    prevVisibleRef.current = visible;
+
+    const target = visible ? clampedWidth : 0;
+    if (reduceMotion) {
+      panel.resize(target);
+      setAnimating(false);
+      return;
     }
-  }, [clampedWidth]);
+
+    setAnimating(true);
+    const from = panel.getSize().inPixels;
+    const controls = animate(from, target, {
+      duration: 0.24,
+      ease: EASE_DRAWER,
+      onUpdate: (v) => panel.resize(v),
+      onComplete: () => setAnimating(false),
+    });
+    return () => controls.stop();
+  }, [visible, clampedWidth, reduceMotion]);
+
+  // Sync panel size if store settings change while visible (e.g. disk load or settings reset)
+  useEffect(() => {
+    if (!visible || isTransitioning || !panelRef.current) return;
+    const current = panelRef.current.getSize().inPixels;
+    if (Math.abs(current - clampedWidth) > 2) {
+      panelRef.current.resize(clampedWidth);
+    }
+  }, [clampedWidth, visible, isTransitioning]);
 
   return (
     <ResizablePanelGroup
       orientation="horizontal"
       onLayoutChanged={(_layout, meta) => {
         // Save layout only when user directly moves or releases the separator
-        if (meta.isUserInteraction && panelRef.current) {
+        if (meta.isUserInteraction && visible && !isTransitioning && panelRef.current) {
           const px = panelRef.current.getSize().inPixels;
           if (px > 0) {
             onResize(Math.round(px));
@@ -92,20 +125,37 @@ function SidebarPane({
         }
       }}
     >
-      {visible && (
-        <>
-          <ResizablePanel
-            panelRef={panelRef}
-            defaultSize={clampedWidth}
-            minSize={200}
-            maxSize={600}
-            groupResizeBehavior="preserve-pixel-size"
+      <ResizablePanel
+        panelRef={panelRef}
+        defaultSize={visible ? clampedWidth : 0}
+        minSize={allowZero ? 0 : 200}
+        maxSize={600}
+        groupResizeBehavior="preserve-pixel-size"
+        className="overflow-hidden"
+      >
+        <div
+          className="h-full w-full overflow-hidden"
+          inert={!visible || undefined}
+          aria-hidden={!visible || undefined}
+        >
+          <div
+            className="h-full transition-opacity duration-200"
+            style={{
+              minWidth: isTransitioning || !visible ? clampedWidth : undefined,
+              opacity: visible ? 1 : 0,
+            }}
           >
             <Sidebar />
-          </ResizablePanel>
-          <ResizableHandle />
-        </>
-      )}
+          </div>
+        </div>
+      </ResizablePanel>
+      <ResizableHandle
+        disabled={!visible || isTransitioning}
+        className={cn(
+          "transition-opacity duration-200",
+          !visible && !isTransitioning && "pointer-events-none w-0 opacity-0 after:hidden",
+        )}
+      />
       <ResizablePanel>
         <div className="bg-background flex h-full flex-col">
           <Toolbar />

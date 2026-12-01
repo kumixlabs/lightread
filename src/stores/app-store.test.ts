@@ -1,0 +1,304 @@
+import { beforeEach, describe, expect, it, mock } from "bun:test";
+import type { DownloadEvent } from "@tauri-apps/plugin-updater";
+
+import type { LoadedFile, Tab } from "@/types";
+
+if (typeof window === "undefined" || !globalThis.localStorage) {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      store.set(key, val);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => store.clear(),
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    get length() {
+      return store.size;
+    },
+  };
+  Object.defineProperty(globalThis, "localStorage", {
+    value: mockStorage,
+    configurable: true,
+    writable: true,
+  });
+}
+
+let writeTextFileImpl = async (_path: string, _contents: string): Promise<void> => { };
+let isTauriVal = false;
+let checkImpl: () => Promise<{
+  available: boolean;
+  version: string;
+  download: (cb?: (e: DownloadEvent) => void) => Promise<void>;
+  install: () => Promise<void>;
+  close: () => Promise<void>;
+} | null> = async () => null;
+let relaunchImpl = async () => { };
+
+mock.module("@tauri-apps/plugin-process", () => ({
+  exit: async () => { },
+  relaunch: () => relaunchImpl(),
+}));
+
+mock.module("@tauri-apps/plugin-updater", () => ({
+  check: () => checkImpl(),
+}));
+
+mock.module("@/lib/tauri-api", () => ({
+  readDirectory: async () => [],
+  readTextFile: async () => "",
+  readTextFileLossy: async () => "",
+  getFileMetadata: async () => ({
+    size: 0,
+    is_dir: false,
+    is_binary: false,
+    modified: null,
+    extension: null,
+  }),
+  fileExists: async () => true,
+  getCliArgs: async () => [],
+  grantAssetScope: async () => { },
+  startFileWatch: async () => { },
+  createFile: async () => { },
+  createDir: async () => { },
+  renamePath: async () => { },
+  deletePath: async () => { },
+  stopFileWatch: async () => { },
+  stopAllWatches: async () => { },
+  searchInProject: async () => [],
+  writeTextFile: (path: string, contents: string) => writeTextFileImpl(path, contents),
+  pickFile: async () => null,
+  pickSavePath: async () => null,
+  pickFolder: async () => null,
+  openInDefaultApp: async () => { },
+  getFileUrl: (path: string) => path,
+  isTauri: () => isTauriVal,
+  readAppConfig: async () => null,
+  writeAppConfig: async () => { },
+  resetWindowState: async () => { },
+  loadFile: async (path: string) => makeFile(path),
+}));
+
+const { useStore } = await import("./app-store");
+
+function makeFile(path: string, overrides: Partial<LoadedFile> = {}): LoadedFile {
+  return {
+    path,
+    name: path.split("/").pop() ?? path,
+    content: "original",
+    size: 8,
+    extension: ".ts",
+    viewerType: "code",
+    language: "typescript",
+    category: "code",
+    ...overrides,
+  };
+}
+
+function seedTab(tab: Tab) {
+  useStore.setState({
+    tabs: [tab],
+    activeTabId: tab.id,
+    changedFiles: new Set(),
+    missingFiles: new Set(),
+    pendingClose: null,
+    fileError: null,
+  });
+}
+
+describe("app-store save, close, and watcher invariants", () => {
+  beforeEach(async () => {
+    writeTextFileImpl = async () => { };
+    isTauriVal = false;
+    checkImpl = async () => null;
+    relaunchImpl = async () => { };
+    useStore.setState({
+      tabs: [],
+      activeTabId: null,
+      changedFiles: new Set(),
+      missingFiles: new Set(),
+      pendingClose: null,
+      fileError: null,
+      updateAvailable: null,
+      updateProgress: null,
+      updatePendingRestart: false,
+      updateError: null,
+    });
+    // Reset module-level stagedUpdate handle
+    isTauriVal = true;
+    await useStore.getState().checkForUpdates();
+    isTauriVal = false;
+  });
+
+  it("refuses to save truncated or lossy files (no file loss)", async () => {
+    let written = false;
+    writeTextFileImpl = async () => {
+      written = true;
+    };
+
+    seedTab({
+      id: "D:/ws/bad.txt",
+      file: makeFile("D:/ws/bad.txt", { lossy: true }),
+      draft: "edited",
+    });
+
+    const ok = await useStore.getState().saveTab("D:/ws/bad.txt");
+    expect(ok).toBe(false);
+    expect(written).toBe(false);
+    expect(useStore.getState().fileError).toContain("not valid UTF-8");
+    expect(useStore.getState().tabs[0].draft).toBe("edited");
+  });
+
+  it("saves dirty tab, clears draft, and suppresses self-write watcher echoes", async () => {
+    const saved: { path: string; contents: string }[] = [];
+    writeTextFileImpl = async (path, contents) => {
+      saved.push({ path, contents });
+    };
+
+    seedTab({
+      id: "D:/ws/app.ts",
+      file: makeFile("D:/ws/app.ts"),
+      draft: "updated content",
+    });
+
+    const ok = await useStore.getState().saveTab("D:/ws/app.ts");
+    expect(ok).toBe(true);
+    expect(saved).toEqual([{ path: "D:/ws/app.ts", contents: "updated content" }]);
+    expect(useStore.getState().tabs[0].draft).toBeUndefined();
+    expect(useStore.getState().tabs[0].file.content).toBe("updated content");
+
+    // Immediate watcher event (even with Windows backslashes) is suppressed
+    useStore.getState().markFileChanged("D:\\ws\\app.ts");
+    expect(useStore.getState().changedFiles.size).toBe(0);
+  });
+
+  it("marks dirty tab as changed on external modification without overwriting draft", () => {
+    seedTab({
+      id: "D:/ws/dirty.ts",
+      file: makeFile("D:/ws/dirty.ts"),
+      draft: "unsaved work",
+    });
+
+    useStore.getState().markFileChanged("D:\\ws\\dirty.ts");
+    expect(useStore.getState().changedFiles.has("D:/ws/dirty.ts")).toBe(true);
+    expect(useStore.getState().tabs[0].draft).toBe("unsaved work");
+  });
+
+  it("aborts close when save fails during resolvePendingClose, and drops tab on discard", async () => {
+    writeTextFileImpl = async () => {
+      throw new Error("disk full");
+    };
+
+    seedTab({
+      id: "D:/ws/note.md",
+      file: makeFile("D:/ws/note.md"),
+      draft: "unsaved",
+    });
+
+    useStore.getState().closeTab("D:/ws/note.md");
+    expect(useStore.getState().pendingClose).toEqual({ tabIds: ["D:/ws/note.md"] });
+
+    await useStore.getState().resolvePendingClose("save");
+    expect(useStore.getState().tabs.length).toBe(1);
+    expect(useStore.getState().tabs[0].draft).toBe("unsaved");
+    expect(useStore.getState().fileError).toContain("disk full");
+
+    useStore.getState().closeTab("D:/ws/note.md");
+    await useStore.getState().resolvePendingClose("discard");
+    expect(useStore.getState().tabs.length).toBe(0);
+    expect(useStore.getState().activeTabId).toBeNull();
+  });
+
+  it("downloads update without installing while tabs are dirty, then installs once clean", async () => {
+    isTauriVal = true;
+    let checks = 0;
+    let downloads = 0;
+    let installs = 0;
+    let relaunches = 0;
+
+    checkImpl = async () => {
+      checks++;
+      return {
+        available: true,
+        version: "0.2.8",
+        download: async (cb) => {
+          downloads++;
+          cb?.({ event: "Started", data: { contentLength: 100 } });
+          cb?.({ event: "Progress", data: { chunkLength: 100 } });
+          cb?.({ event: "Finished" });
+        },
+        install: async () => {
+          installs++;
+        },
+        close: async () => { },
+      };
+    };
+    relaunchImpl = async () => {
+      relaunches++;
+    };
+
+    seedTab({
+      id: "D:/ws/unsaved.md",
+      file: makeFile("D:/ws/unsaved.md"),
+      draft: "edited",
+    });
+
+    const found = await useStore.getState().checkForUpdates();
+    expect(found).toBe(true);
+    expect(checks).toBe(1);
+    expect(useStore.getState().updateAvailable).toBe("0.2.8");
+
+    // Auto-download finishes, but install + relaunch must wait for dirty tab
+    await useStore.getState().installUpdate();
+    expect(checks).toBe(1);
+    expect(downloads).toBe(1);
+    expect(installs).toBe(0);
+    expect(relaunches).toBe(0);
+    expect(useStore.getState().updatePendingRestart).toBe(true);
+
+    // Retrying while still dirty keeps holding and shows error
+    await useStore.getState().installUpdate();
+    expect(installs).toBe(0);
+    expect(useStore.getState().updateError).toContain("Save or discard");
+
+    // Once saved, clicking restart installs staged update and relaunches without re-downloading
+    await useStore.getState().saveTab("D:/ws/unsaved.md");
+    await useStore.getState().installUpdate();
+    expect(downloads).toBe(1);
+    expect(installs).toBe(1);
+    expect(relaunches).toBe(1);
+  });
+
+  it("deduplicates concurrent installUpdate calls", async () => {
+    isTauriVal = true;
+    let downloads = 0;
+    let installs = 0;
+    let releaseDownload!: () => void;
+
+    checkImpl = async () => ({
+      available: true,
+      version: "0.2.8",
+      download: async () => {
+        downloads++;
+        await new Promise<void>((resolve) => {
+          releaseDownload = resolve;
+        });
+      },
+      install: async () => {
+        installs++;
+      },
+      close: async () => { },
+    });
+
+    const p1 = useStore.getState().installUpdate();
+    const p2 = useStore.getState().installUpdate();
+    await new Promise((r) => setTimeout(r, 10));
+    releaseDownload();
+    await Promise.all([p1, p2]);
+
+    expect(downloads).toBe(1);
+    expect(installs).toBe(1);
+  });
+});

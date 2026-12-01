@@ -61,7 +61,7 @@ export function StatusBar() {
         updateProgress
           ? `Downloading version ${updateAvailable}…`
           : updatePendingRestart
-            ? `Version ${updateAvailable} installed — restart to finish`
+            ? `Version ${updateAvailable} downloaded — click to install and restart`
             : updateError
               ? updateError
               : `Version ${updateAvailable} available — click to install`
@@ -106,7 +106,8 @@ export function StatusBar() {
 
   if (!activeTab) {
     return (
-      <div className="border-border bg-muted/30 text-muted-foreground flex h-7 items-center justify-end border-t px-3 text-[11px]">
+      <div className="border-border bg-muted/30 text-muted-foreground flex h-7 items-center justify-end gap-2 border-t px-3 text-[11px]">
+        {UpdateBadge}
         {ThemeBtn}
       </div>
     );

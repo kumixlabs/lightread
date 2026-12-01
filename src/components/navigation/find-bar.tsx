@@ -3,7 +3,7 @@ import { CaseSensitive, ChevronDown, ChevronUp, Replace, ReplaceAll, X } from "l
 
 import { Button } from "@kumix/ui/ui/button";
 import { Input } from "@kumix/ui/ui/input";
-import { cn, findMatches } from "@/lib/utils";
+import { cn, findMatches, replaceAllMatches } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
 export function FindBar() {
@@ -105,10 +105,7 @@ export function FindBar() {
 
   const replaceAll = () => {
     if (!activeTabId || !canReplace || matches.length === 0) return;
-    const flags = caseSensitive ? "g" : "gi";
-    const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const next = content.replace(new RegExp(escaped, flags), replacement);
-    updateDraft(activeTabId, next);
+    updateDraft(activeTabId, replaceAllMatches(content, findQuery, replacement, caseSensitive));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

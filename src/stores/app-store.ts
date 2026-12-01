@@ -1,5 +1,5 @@
 import { exit, relaunch } from "@tauri-apps/plugin-process";
-import { check } from "@tauri-apps/plugin-updater";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -21,8 +21,10 @@ import {
   writeAppConfig,
   writeTextFile,
 } from "@/lib/tauri-api";
-import { basename } from "@/lib/utils";
+import { basename, toPosix } from "@/lib/utils";
 import type { AppSettings, FileNode, RecentEntry, Tab } from "@/types";
+
+export { toPosix };
 
 // Path → time of our own write. Watcher events within the window are ours,
 // not external edits (debouncer fires ~500ms after the fs write).
@@ -31,7 +33,7 @@ const SELF_WRITE_WINDOW_MS = 2000;
 
 /** Prune stale entries so the map doesn't grow unbounded in long sessions. */
 function stampSelfWrite(path: string) {
-  selfWrites.set(path, Date.now());
+  selfWrites.set(toPosix(path), Date.now());
   // Lazy prune: only when map gets large enough to care.
   if (selfWrites.size > 50) {
     const cutoff = Date.now() - SELF_WRITE_WINDOW_MS * 2;
@@ -50,9 +52,18 @@ export function markTreeRead() {
   treeEventGuard.until = Date.now() + TREE_REFRESH_QUIET_MS;
 }
 
-/** Normalize separators for path joins/comparisons (Windows Rust paths use `\`). */
-export function toPosix(p: string): string {
-  return p.replace(/\\/g, "/");
+// Held across check -> download -> install so Windows never runs the NSIS
+// installer (which exits the app) while tabs still have unsaved edits.
+let stagedUpdate: Update | null = null;
+let stagedDownloaded = false;
+let updateInFlight = false;
+
+function setStagedUpdate(next: Update | null, downloaded: boolean) {
+  if (stagedUpdate && stagedUpdate !== next) {
+    void stagedUpdate.close().catch(() => {});
+  }
+  stagedUpdate = next;
+  stagedDownloaded = downloaded;
 }
 
 interface PendingClose {
@@ -169,6 +180,8 @@ interface AppState {
   resolvePendingClose: (action: "save" | "discard" | "cancel") => Promise<void>;
   /** Intercept window close; prompts for unsaved tabs. */
   requestAppExit: () => Promise<void>;
+  /** Check for a newer release and stage its handle without installing. */
+  checkForUpdates: () => Promise<boolean>;
   /** Download + install the pending update, then relaunch (respects unsaved work). */
   installUpdate: () => Promise<void>;
 
@@ -265,7 +278,8 @@ export const useStore = create<AppState>()(
       settings: DEFAULT_SETTINGS,
       recents: [],
 
-      openFolder: async (path: string, options?: { recordRecent?: boolean }) => {
+      openFolder: async (rawPath: string, options?: { recordRecent?: boolean }) => {
+        const path = toPosix(rawPath);
         set({
           workspace: { rootPath: null, rootName: null, tree: [], loading: true, treeVersion: 0 },
         });
@@ -306,9 +320,9 @@ export const useStore = create<AppState>()(
         }
       },
 
-      openFile: async (path: string, options?: { recordRecent?: boolean }) => {
-        const pPosix = toPosix(path);
-        const existing = get().tabs.find((t) => toPosix(t.file.path) === pPosix);
+      openFile: async (rawPath: string, options?: { recordRecent?: boolean }) => {
+        const path = toPosix(rawPath);
+        const existing = get().tabs.find((t) => toPosix(t.file.path) === path);
         if (existing) {
           set({ activeTabId: existing.id });
           return;
@@ -317,7 +331,8 @@ export const useStore = create<AppState>()(
         try {
           // Await first: authorize asset scope before the file viewer renders.
           await grantAssetScope(path, false).catch(() => {});
-          const file = await loadFile(path);
+          const loaded = await loadFile(path);
+          const file = { ...loaded, path };
           const tab: Tab = {
             id: path,
             file,
@@ -334,7 +349,7 @@ export const useStore = create<AppState>()(
           // Files inside the workspace clicked in tree or opened via project search are not recorded.
           const root = get().workspace.rootPath;
           const isInsideWorkspace = Boolean(
-            root && (pPosix === toPosix(root) || pPosix.startsWith(`${toPosix(root)}/`)),
+            root && (path === toPosix(root) || path.startsWith(`${toPosix(root)}/`)),
           );
           const shouldRecord = options?.recordRecent ?? !isInsideWorkspace;
 
@@ -471,10 +486,11 @@ export const useStore = create<AppState>()(
         }
       },
 
-      markFileChanged: (path: string) => {
+      markFileChanged: (rawPath: string) => {
+        const path = toPosix(rawPath);
         const wrote = selfWrites.get(path);
         if (wrote && Date.now() - wrote < SELF_WRITE_WINDOW_MS) return; // our own save
-        const tab = get().tabs.find((t) => t.file.path === path);
+        const tab = get().tabs.find((t) => toPosix(t.file.path) === path);
         if (!tab) return;
         // Never auto-overwrite unsaved edits — surface the banner instead.
         if (isDirty(tab) || tab.file.truncated) {
@@ -496,21 +512,21 @@ export const useStore = create<AppState>()(
         });
       },
 
-      clearFileChanged: (path: string) =>
+      clearFileChanged: (rawPath: string) =>
         set((state) => {
           const next = new Set(state.changedFiles);
-          next.delete(path);
+          next.delete(toPosix(rawPath));
           return { changedFiles: next };
         }),
 
-      clearMissing: (path: string) =>
+      clearMissing: (rawPath: string) =>
         set((state) => {
           const next = new Set(state.missingFiles);
-          next.delete(path);
+          next.delete(toPosix(rawPath));
           return { missingFiles: next };
         }),
 
-      revealLine: (path, line) => set({ pendingReveal: { path, line } }),
+      revealLine: (rawPath, line) => set({ pendingReveal: { path: toPosix(rawPath), line } }),
 
       moveTab: (tabId, toIndex) =>
         set((state) => {
@@ -631,7 +647,7 @@ export const useStore = create<AppState>()(
               }),
             ),
           }));
-          selfWrites.delete(from);
+          selfWrites.delete(toPosix(from));
           await get().refreshTree();
         } catch (e) {
           set({ fileError: `Could not rename to "${name}": ${String(e)}` });
@@ -656,7 +672,7 @@ export const useStore = create<AppState>()(
         }
         try {
           await deletePath(path);
-          selfWrites.delete(path);
+          selfWrites.delete(toPosix(path));
           for (const t of affected) get().closeTab(t.id);
           await get().refreshTree();
         } catch (e) {
@@ -731,8 +747,9 @@ export const useStore = create<AppState>()(
           });
           return;
         }
-        const nextPath = await pickSavePath(tab.file.name);
-        if (!nextPath) return;
+        const rawNextPath = await pickSavePath(tab.file.name);
+        if (!rawNextPath) return;
+        const nextPath = toPosix(rawNextPath);
         const contents = tab.draft ?? tab.file.content;
         stampSelfWrite(nextPath);
         await writeTextFile(nextPath, contents);
@@ -806,29 +823,58 @@ export const useStore = create<AppState>()(
         }
       },
 
+      checkForUpdates: async () => {
+        if (!isTauri()) return false;
+        if (stagedUpdate && get().updateAvailable) return true;
+        const update = await check();
+        if (!update || update.available === false) {
+          setStagedUpdate(null, false);
+          set({ updateAvailable: null });
+          return false;
+        }
+        setStagedUpdate(update, false);
+        set({ updateAvailable: update.version });
+        return true;
+      },
+
       installUpdate: async () => {
+        if (!isTauri() || updateInFlight) return;
         const s = get();
         if (s.updateProgress) return;
-        // Downloaded and staged: all that's left is the relaunch.
-        if (s.updatePendingRestart) {
-          if (s.tabs.some((t) => isDirty(t))) {
-            set({ updateError: "Save or discard unsaved tabs before restarting." });
-            return;
-          }
-          await relaunch();
-          return;
-        }
+        updateInFlight = true;
         try {
           set({ updateError: null });
-          const update = await check();
-          if (!update?.available) {
-            set({ updateAvailable: null });
-            return;
+          // Already downloaded and staged: finish install + relaunch once tabs are clean.
+          if (s.updatePendingRestart || stagedDownloaded) {
+            if (get().tabs.some((t) => isDirty(t))) {
+              set({ updateError: "Save or discard unsaved tabs before restarting." });
+              return;
+            }
+            if (stagedUpdate && stagedDownloaded) {
+              await stagedUpdate.install();
+              await relaunch();
+              return;
+            }
           }
-          set({ updateAvailable: update.version });
+
+          let update = stagedUpdate;
+          if (!update) {
+            const found = await check();
+            if (!found || found.available === false) {
+              setStagedUpdate(null, false);
+              set({ updateAvailable: null });
+              return;
+            }
+            update = found;
+            setStagedUpdate(update, false);
+          }
+
+          set({ updateAvailable: update.version, updateProgress: { received: 0, total: null } });
           let received = 0;
           let total: number | null = null;
-          await update.downloadAndInstall((event) => {
+          // Download only first — on Windows, downloadAndInstall() immediately
+          // launches NSIS and exits the process, bypassing the dirty-tab guard.
+          await update.download((event) => {
             switch (event.event) {
               case "Started":
                 total = event.data.contentLength ?? null;
@@ -843,14 +889,20 @@ export const useStore = create<AppState>()(
                 break;
             }
           });
+          stagedDownloaded = true;
+          set({ updateProgress: null, updatePendingRestart: true });
+
           if (get().tabs.some((t) => isDirty(t))) {
-            // Never restart away unsaved work — hold for manual relaunch.
-            set({ updatePendingRestart: true });
+            // Never install/restart away unsaved work — hold for manual click.
             return;
           }
+          await update.install();
           await relaunch();
         } catch (e) {
+          if (!stagedDownloaded) setStagedUpdate(null, false);
           set({ updateProgress: null, updateError: `Update failed: ${String(e)}` });
+        } finally {
+          updateInFlight = false;
         }
       },
 
@@ -925,6 +977,12 @@ export const useStore = create<AppState>()(
         return {
           ...current,
           ...p,
+          sessionTabs: Array.isArray(p.sessionTabs)
+            ? p.sessionTabs.filter((t): t is string => typeof t === "string").map(toPosix)
+            : current.sessionTabs,
+          sessionActive: typeof p.sessionActive === "string" ? toPosix(p.sessionActive) : null,
+          sessionRootPath:
+            typeof p.sessionRootPath === "string" ? toPosix(p.sessionRootPath) : null,
           recents: sanitized,
           settings: { ...current.settings, ...(p.settings ?? {}) },
         };

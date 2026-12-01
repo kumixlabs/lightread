@@ -147,3 +147,71 @@ fn search_file(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let unique = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!("lightread_{name}_{unique}"));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn test_search_respects_ignore_binary_and_dotfiles() {
+        let dir = TempDir::new("search_filter");
+        std::fs::create_dir_all(dir.0.join(".git")).unwrap();
+        std::fs::create_dir_all(dir.0.join("node_modules")).unwrap();
+        std::fs::write(dir.0.join(".git/config"), "needle in git\n").unwrap();
+        std::fs::write(dir.0.join("node_modules/pkg.js"), "needle in nm\n").unwrap();
+        std::fs::write(dir.0.join(".env"), "API_KEY=Needle\n").unwrap();
+        std::fs::write(dir.0.join("notes.txt"), "first line\nNeedle here\n").unwrap();
+        // PNG header -> binary file should be skipped
+        std::fs::write(
+            dir.0.join("img.png"),
+            [0x89, 0x50, 0x4E, 0x47, b'n', b'e', b'e', b'd', b'l', b'e'],
+        )
+        .unwrap();
+
+        let mut results = Vec::new();
+        let mut seen = HashSet::new();
+        search_dir(&dir.0, "needle", "needle", false, &mut results, 50, &mut seen);
+        assert_eq!(results.len(), 2);
+        let paths: Vec<_> = results.iter().map(|m| m.path.clone()).collect();
+        assert!(paths.iter().any(|p| p.ends_with(".env")));
+        assert!(paths.iter().any(|p| p.ends_with("notes.txt")));
+
+        let mut cs_results = Vec::new();
+        let mut cs_seen = HashSet::new();
+        search_dir(&dir.0, "needle", "", true, &mut cs_results, 50, &mut cs_seen);
+        assert!(cs_results.is_empty());
+    }
+
+    #[test]
+    fn test_search_truncates_long_utf8_lines_safely() {
+        let dir = TempDir::new("search_truncate");
+        let long_line = format!("needle {}", "é".repeat(200));
+        let file = dir.0.join("long.txt");
+        std::fs::write(&file, &long_line).unwrap();
+
+        let mut results = Vec::new();
+        search_file(&file, "needle", "needle", false, &mut results, 10);
+        assert_eq!(results.len(), 1);
+        assert!(results[0].text.ends_with("..."));
+        assert!(results[0].text.len() <= 303);
+    }
+}

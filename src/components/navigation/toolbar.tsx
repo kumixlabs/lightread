@@ -1,7 +1,7 @@
 import { FilePlus, FolderOpen, PanelLeft, PanelLeftClose, Settings } from "lucide-react";
 
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/motion/tooltip";
 import { Button } from "@kumix/ui/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/ui/tooltip";
 import { Breadcrumbs } from "@/components/navigation/breadcrumbs";
 import { useStore } from "@/stores/app-store";
 
@@ -15,10 +15,10 @@ export function Toolbar() {
   return (
     <div className="border-border bg-background/80 flex h-11 shrink-0 items-center gap-1 border-b px-2.5 backdrop-blur-sm">
       <Tooltip>
-        <TooltipTrigger
-          render={<Button variant="ghost" size="icon" className="size-8" onClick={toggleSidebar} />}
-        >
-          <PanelIcon className="size-4" />
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-8" onClick={toggleSidebar}>
+            <PanelIcon className="size-4" />
+          </Button>
         </TooltipTrigger>
         <TooltipContent>Toggle Sidebar (Ctrl+B)</TooltipContent>
       </Tooltip>
@@ -28,47 +28,41 @@ export function Toolbar() {
       </div>
 
       <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              onClick={() => window.__lightread?.openFolder()}
-            />
-          }
-        >
-          <FolderOpen className="size-4" />
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            onClick={() => window.__lightread?.openFolder()}
+          >
+            <FolderOpen className="size-4" />
+          </Button>
         </TooltipTrigger>
         <TooltipContent>Open Folder (Ctrl+Shift+O)</TooltipContent>
       </Tooltip>
       <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              onClick={() => window.__lightread?.openFile()}
-            />
-          }
-        >
-          <FilePlus className="size-4" />
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            onClick={() => window.__lightread?.openFile()}
+          >
+            <FilePlus className="size-4" />
+          </Button>
         </TooltipTrigger>
         <TooltipContent>Open File (Ctrl+O)</TooltipContent>
       </Tooltip>
       <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              onClick={() => setSettingsOpen(true)}
-            />
-          }
-        >
-          <Settings className="size-4" />
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings className="size-4" />
+          </Button>
         </TooltipTrigger>
         <TooltipContent>Settings (Ctrl+,)</TooltipContent>
       </Tooltip>

@@ -32,9 +32,9 @@
 - **Frontend Architecture (`src/`)**:
   - `components/layout/`: `AppShell`, `Sidebar`, `Toolbar`, `StatusBar`, `WelcomeScreen`.
   - `components/explorer/`: Custom recursive `FileTree` and `FileTreeNode` (lazy children per folder, inline rename/create inputs, motion animations, context menus). Do NOT replace with generic declarative tree components.
-  - `components/tabs/`: `TabBar`, `TabItem` (drag-and-drop reordering, middle-click close, dirty state indicators).
+  - `components/tabs/`: `TabBar` (drag-and-drop reordering, middle-click close, context menu, dirty state indicators).
   - `components/navigation/`: `QuickOpen` (`Ctrl+P`), `RecentDialog` (`Ctrl+R`), `ProjectSearch` (`Ctrl+Shift+F`), `FindBar` (`Ctrl+F` / `Ctrl+H`), `Breadcrumbs`.
-  - `components/settings/`: `SettingsDialog` (`Ctrl+,`) with theme, typography, markdown default mode, code theme, and reset to defaults.
+  - `components/settings/`: `SettingsDialog` (`Ctrl+,`) with typography (`fontSize`, `lineHeight`), line numbers, word wrap, auto-refresh, markdown default mode, code theme, auto-update toggle + update checker, and reset to defaults (theme cycling lives in `StatusBar`).
   - `components/viewers/`: Router (`viewer-router.tsx`) dispatching `code`, `markdown`, `text`, `csv`, `html`, `svg`, `image`, `media` (video/audio), and `unsupported`.
   - `lib/file-types/registry.ts`: File extension classification, MIME mapping, and viewer routing.
   - `lib/shiki.ts`: Shared Shiki highlighter singleton with lazy language loading and GitHub themes.

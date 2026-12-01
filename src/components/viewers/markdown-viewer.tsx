@@ -1,14 +1,23 @@
-import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Check, Code2, Copy, Eye, ListTree } from "lucide-react";
+import { Code2, Eye, ListTree } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { CopyButton } from "@kumix/ui/motion/copy-button";
 import { TextEditor } from "@/components/viewers/text-editor";
 import { useIsDark } from "@/hooks/use-is-dark";
 import { ensureLang, getHighlighter, themeForDark } from "@/lib/shiki";
 import { openInDefaultApp } from "@/lib/tauri-api";
-import { cn, resolveRelative } from "@/lib/utils";
+import { cn, createSlugger, resolveRelative, slugify } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 import type { LoadedFile } from "@/types";
 
@@ -17,14 +26,6 @@ interface MarkdownViewerProps {
   tabId: string;
   draft: string | undefined;
   previewMode: boolean;
-}
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, "")
-    .trim()
-    .replace(/\s+/g, "-");
 }
 
 interface TocEntry {
@@ -50,17 +51,25 @@ function splitFrontmatter(md: string): { frontmatter: FrontmatterData | null; bo
   return { frontmatter: { raw: m[1], pairs }, body: md.slice(m[0].length) };
 }
 
-/** Extract h2-h3 (skipping fenced code blocks) for the outline. */
+/** Extract h2-h3 (skipping fenced code blocks) with deduplicated anchor IDs across h1-h6. */
 function extractToc(md: string): TocEntry[] {
   const out: TocEntry[] = [];
+  const nextSlug = createSlugger();
   let inCode = false;
   for (const line of md.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) inCode = !inCode;
     if (inCode) continue;
-    const m = /^(#{2,3})\s+(.+?)\s*#*\s*$/.exec(line);
+    const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
     if (m) {
-      const text = m[2].replace(/[*_`~]/g, "").trim();
-      out.push({ level: m[1].length, text, id: slugify(text) });
+      const level = m[1].length;
+      const text = m[2]
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/[*_`~]/g, "")
+        .trim();
+      const id = nextSlug(text);
+      if (level === 2 || level === 3) {
+        out.push({ level, text, id });
+      }
     }
   }
   return out;
@@ -104,37 +113,14 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
     [file.path, openFile],
   );
 
-  const toc = useMemo(() => extractToc(body), [body]);
+  const initialToc = useMemo(() => extractToc(body), [body]);
+  const [toc, setToc] = useState<TocEntry[]>(initialToc);
 
   const scrollToAnchor = useCallback((id: string) => {
     const el = containerRef.current?.querySelector(`[data-anchor="${CSS.escape(id)}"]`);
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
     setActiveId(id); // optimistic: spy confirms once scroll settles
   }, []);
-
-  // Scroll-spy: last heading scrolled past = active TOC entry.
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!previewMode || !container) return;
-    const update = () => {
-      const headings = [...container.querySelectorAll("[data-anchor]")] as HTMLElement[];
-      // At/near bottom (short last section can never reach the line): last heading wins.
-      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 4) {
-        setActiveId(headings[headings.length - 1]?.dataset.anchor ?? "");
-        return;
-      }
-      let current = "";
-      for (const h of headings) {
-        const top = h.getBoundingClientRect().top - container.getBoundingClientRect().top;
-        if (top <= 120) current = h.dataset.anchor ?? "";
-        else break;
-      }
-      setActiveId(current);
-    };
-    update();
-    container.addEventListener("scroll", update, { passive: true });
-    return () => container.removeEventListener("scroll", update);
-  }, [previewMode]);
 
   const components = useMemo(
     () => ({
@@ -175,6 +161,56 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
     ),
     [components, body],
   );
+
+  // Assign unique GitHub-style data-anchor IDs across all rendered headings so
+  // duplicate titles (e.g. repeated ### subheadings) jump & highlight individually.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: markdown changes when body/components update DOM headings
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!previewMode || !container) {
+      setToc(initialToc);
+      return;
+    }
+    const nextSlug = createSlugger();
+    const domToc: TocEntry[] = [];
+    for (const el of container.querySelectorAll<HTMLElement>("[data-base-anchor]")) {
+      const id = nextSlug(el.dataset.baseAnchor ?? "", true);
+      el.dataset.anchor = id;
+      if (el.tagName === "H2" || el.tagName === "H3") {
+        domToc.push({
+          level: el.tagName === "H2" ? 2 : 3,
+          text: el.dataset.headingText ?? "",
+          id,
+        });
+      }
+    }
+    setToc(domToc);
+  }, [previewMode, markdown, initialToc]);
+
+  // Scroll-spy: last heading scrolled past = active TOC entry.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-attach after markdown DOM headings update
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!previewMode || !container) return;
+    const update = () => {
+      const headings = [...container.querySelectorAll("[data-anchor]")] as HTMLElement[];
+      // At/near bottom (short last section can never reach the line): last heading wins.
+      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 4) {
+        setActiveId(headings[headings.length - 1]?.dataset.anchor ?? "");
+        return;
+      }
+      let current = "";
+      for (const h of headings) {
+        const top = h.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        if (top <= 120) current = h.dataset.anchor ?? "";
+        else break;
+      }
+      setActiveId(current);
+    };
+    update();
+    container.addEventListener("scroll", update, { passive: true });
+    return () => container.removeEventListener("scroll", update);
+  }, [previewMode, markdown]);
 
   return (
     <div className="bg-background flex h-full flex-col">
@@ -239,7 +275,7 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
             </p>
             <ul className="space-y-1">
               {toc.map((h) => (
-                <li key={`${h.id}-${h.level}`}>
+                <li key={h.id}>
                   <button
                     onClick={() => scrollToAnchor(h.id)}
                     className={cn(
@@ -294,22 +330,31 @@ function heading(tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
   const Component = ({ children, ...rest }: React.HTMLAttributes<HTMLHeadingElement>) => {
     const text = extractText(children);
     const id = slugify(text);
+    const headingRef = useRef<HTMLHeadingElement>(null);
     const [copied, setCopied] = useState(false);
     return createElement(
       tag,
-      { ...rest, "data-anchor": id, className: "group relative inline-block w-full" },
+      {
+        ...rest,
+        ref: headingRef,
+        "data-base-anchor": id,
+        "data-anchor": id,
+        "data-heading-text": text,
+        className: "group relative inline-block w-full",
+      },
       children,
       createElement(
         "button",
         {
           onClick: () => {
-            navigator.clipboard.writeText(`#${id}`);
+            const anchor = headingRef.current?.dataset.anchor ?? id;
+            navigator.clipboard.writeText(`#${anchor}`);
             setCopied(true);
             setTimeout(() => setCopied(false), 1200);
           },
           className:
             "absolute -left-5 top-1/2 -translate-y-1/2 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground hover:!text-foreground",
-          title: `Copy anchor: #${id}`,
+          title: "Copy section link",
           "aria-label": `Copy anchor link to section ${text}`,
         },
         copied ? "✓" : "#",
@@ -361,7 +406,6 @@ function extractText(node: React.ReactNode): string {
 function ShikiBlock({ children }: { children?: React.ReactNode }) {
   const isDark = useIsDark();
   const [html, setHtml] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const { code, lang } = useMemo(() => extractCode(children), [children]);
 
   useEffect(() => {
@@ -379,12 +423,6 @@ function ShikiBlock({ children }: { children?: React.ReactNode }) {
       alive = false;
     };
   }, [code, lang, isDark]);
-
-  const copy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  };
 
   return (
     <div className="group relative my-5">
@@ -404,13 +442,11 @@ function ShikiBlock({ children }: { children?: React.ReactNode }) {
           <code>{code}</code>
         </pre>
       )}
-      <button
-        onClick={copy}
-        className="bg-background/80 text-muted-foreground hover:text-foreground absolute top-2 right-2 inline-flex size-7 items-center justify-center rounded-md opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
+      <CopyButton
+        value={code}
+        className="bg-background/80 absolute top-2 right-2 size-7 justify-center rounded-md px-0 opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
         title="Copy code"
-      >
-        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      </button>
+      />
     </div>
   );
 }

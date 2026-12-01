@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Eye, Pencil } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Eye, Pencil } from "lucide-react";
 import type { Highlighter } from "shiki";
 
+import { Button } from "@kumix/ui/motion/button";
+import { CopyButton } from "@kumix/ui/motion/copy-button";
 import { TextEditor } from "@/components/viewers/text-editor";
 import { useIsDark } from "@/hooks/use-is-dark";
 import { CORE_LANGS, ensureLang, ensureTheme, getHighlighter } from "@/lib/shiki";
@@ -42,7 +44,6 @@ export function CodeViewer({
 }: CodeViewerProps) {
   const [highlighter, setHighlighter] = useState<Highlighter | null>(null);
   const isDark = useIsDark();
-  const [copied, setCopied] = useState(false);
   const [themeReady, setThemeReady] = useState(true);
   const [highlightFailed, setHighlightFailed] = useState(false);
   const [langReady, setLangReady] = useState(true);
@@ -55,7 +56,6 @@ export function CodeViewer({
   const setEditing = (v: boolean) => {
     if (tabId) setEditMode(tabId, v);
   };
-  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // View mode shows the draft (unsaved edits) so it never lags behind edits.
   // Minified JSON is pretty-printed for VIEW ONLY — the edit surface always
   // gets the raw file bytes so saving never silently reformats the file.
@@ -86,16 +86,34 @@ export function CodeViewer({
 
   useEffect(() => {
     if (!highlighter) return;
-    if (activeTheme === "github-dark" || activeTheme === "github-light") return;
+    if (activeTheme === "github-dark" || activeTheme === "github-light") {
+      setThemeReady(true);
+      return;
+    }
+    let alive = true;
     setThemeReady(false);
-    ensureTheme(highlighter, activeTheme).then(() => setThemeReady(true));
+    ensureTheme(highlighter, activeTheme).then(() => {
+      if (alive) setThemeReady(true);
+    });
+    return () => {
+      alive = false;
+    };
   }, [highlighter, activeTheme]);
 
   useEffect(() => {
     if (!highlighter) return;
-    if (CORE_LANGS.includes(language)) return;
+    if (CORE_LANGS.includes(language)) {
+      setLangReady(true);
+      return;
+    }
+    let alive = true;
     setLangReady(false);
-    ensureLang(highlighter, language).then(() => setLangReady(true));
+    ensureLang(highlighter, language).then(() => {
+      if (alive) setLangReady(true);
+    });
+    return () => {
+      alive = false;
+    };
   }, [highlighter, language]);
 
   const { lines } = useMemo(() => {
@@ -138,15 +156,6 @@ export function CodeViewer({
     }
   }, [highlighter, highlightFailed, viewContent, language, activeTheme, themeReady, langReady]);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(viewContent);
-    setCopied(true);
-    clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopied(false), 1500);
-  };
-
-  useEffect(() => () => clearTimeout(copyTimer.current), []);
-
   if (!highlightFailed && !editing && (!highlighter || !themeReady)) {
     return (
       <div className="text-muted-foreground flex h-full items-center justify-center gap-2 text-sm">
@@ -159,13 +168,16 @@ export function CodeViewer({
   if (editing && tabId) {
     return (
       <div className="bg-background relative h-full overflow-hidden">
-        <button
+        <Button
+          variant="outline"
+          size="sm"
+          pressScale={0.95}
           onClick={() => setEditing(false)}
-          className="border-border bg-background/90 text-muted-foreground hover:bg-accent hover:text-foreground absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs shadow-sm backdrop-blur transition-all"
+          className="bg-background/90 text-muted-foreground hover:text-foreground absolute top-3 right-3 z-10 h-7 rounded-md px-2.5 shadow-sm backdrop-blur"
         >
           <Eye className="size-3.5" />
           View
-        </button>
+        </Button>
         <TextEditor tabId={tabId} content={editContent} onCursor={onCursor} readOnly={readOnly} />
       </div>
     );
@@ -173,26 +185,24 @@ export function CodeViewer({
 
   return (
     <div className="bg-background relative h-full overflow-hidden">
-      <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-1.5">
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
         {tabId && !readOnly && (
-          <button
+          <Button
+            variant="outline"
+            size="sm"
+            pressScale={0.95}
             onClick={() => setEditing(true)}
-            className="border-border bg-background/90 text-muted-foreground hover:bg-accent hover:text-foreground inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs shadow-sm backdrop-blur transition-all"
+            className="bg-background/90 text-muted-foreground hover:text-foreground h-7 rounded-md px-2.5 shadow-sm backdrop-blur"
           >
             <Pencil className="size-3.5" />
             Edit
-          </button>
+          </Button>
         )}
-        <button
-          onClick={handleCopy}
-          className={cn(
-            "border-border bg-background/90 text-muted-foreground hover:bg-accent hover:text-foreground inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs shadow-sm backdrop-blur transition-all",
-            copied && "text-green-500",
-          )}
-        >
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <CopyButton
+          value={() => viewContent}
+          showLabel
+          className="bg-background/90 h-7 rounded-md px-2.5 text-xs shadow-sm backdrop-blur"
+        />
       </div>
       <div
         className={cn("h-full overflow-auto", wordWrap ? "overflow-x-hidden" : "overflow-x-auto")}

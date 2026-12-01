@@ -9,9 +9,9 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 ### Viewing
 
 - **Markdown preview** — GitHub-flavored: Shiki-highlighted code blocks, tables, task lists, local images via asset protocol, hover `#` anchor links, Outline / TOC panel with scroll-spy, collapsible YAML frontmatter. Raw HTML is stripped for safety.
-- **Code viewer** — Shiki syntax highlighting (100+ languages, lazy-loaded), themes, line numbers, word wrap. Read-only by design.
+- **Code viewer** — Shiki syntax highlighting (100+ languages, lazy-loaded), themes, line numbers, word wrap. Highlighted view stays read-only, with an **Edit** toggle to switch to plain-text editing.
 - **Customizable typography** — font size (10–28 px) and line height (1.00–3.00) synced across preview, editor, and code viewers.
-- **Searchable code themes** — Shiki color scheme selector with instant filter.
+- **Code themes** — Shiki color scheme selector (Auto, GitHub Light/Dark, One Dark Pro, Dracula, Nord, Vitesse, Catppuccin, Monokai).
 - **Edit anything text-based** — notepad-style editing for `.txt`, `.md`, code files (JSON/TS/etc.), HTML, SVG, and CSV source; `Ctrl+S` to save, dirty tabs marked.
 - **Pretty JSON** — minified JSON is indented on display.
 - **CSV/TSV tables** — sticky header, delimiter auto-detect.

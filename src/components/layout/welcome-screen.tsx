@@ -36,7 +36,7 @@ export function WelcomeScreen() {
   const hasRecents = recentDirs.length > 0 || recentFiles.length > 0;
 
   return (
-    <div className="from-background to-muted/30 flex h-full flex-col items-center justify-center overflow-auto bg-linear-to-b p-8">
+    <div className="from-background to-muted/30 flex h-full flex-col items-center justify-center overflow-auto overscroll-none bg-linear-to-b p-8">
       <h1 className="text-4xl font-bold tracking-tight">LightRead</h1>
       <p className="text-muted-foreground mt-1.5 text-base">Read. Edit. Preview. Nothing Else.</p>
 

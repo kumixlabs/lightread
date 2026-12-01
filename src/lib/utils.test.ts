@@ -2,12 +2,16 @@ import { describe, expect, test } from "bun:test";
 
 import {
   basename,
+  createSlugger,
   dirname,
   extname,
   findMatches,
   formatBytes,
   relativePath,
+  replaceAllMatches,
   resolveRelative,
+  slugify,
+  toPosix,
 } from "./utils";
 
 describe("basename/dirname/extname", () => {
@@ -46,11 +50,35 @@ describe("resolveRelative", () => {
   });
 });
 
-describe("findMatches", () => {
+describe("findMatches & replaceAllMatches", () => {
   test("case sensitivity and wrap-around navigation", () => {
     expect(findMatches("aA bA", "a", false)).toEqual([0, 1, 4]);
     expect(findMatches("aA bA", "a", true)).toEqual([0]);
     expect(findMatches("hello", "z", false)).toEqual([]);
+  });
+  test("treats $ replacement patterns literally", () => {
+    expect(replaceAllMatches("foo bar FOO", "foo", "$$1 $& $'", false)).toBe(
+      "$$1 $& $' bar $$1 $& $'",
+    );
+    expect(replaceAllMatches("foo FOO", "foo", "$100", true)).toBe("$100 FOO");
+  });
+});
+
+describe("toPosix", () => {
+  test("normalizes backslashes to forward slashes", () => {
+    expect(toPosix("D:\\PROJECTS\\a\\b.md")).toBe("D:/PROJECTS/a/b.md");
+    expect(toPosix("/a/b/c.md")).toBe("/a/b/c.md");
+  });
+});
+
+describe("slugify & createSlugger", () => {
+  test("deduplicates repeated headings GitHub-style", () => {
+    const next = createSlugger();
+    expect(slugify("Bab 1: Pendahuluan")).toBe("bab-1-pendahuluan");
+    expect(next("Contoh")).toBe("contoh");
+    expect(next("Contoh")).toBe("contoh-1");
+    expect(next("Contoh")).toBe("contoh-2");
+    expect(next("Contoh Lain")).toBe("contoh-lain");
   });
 });
 

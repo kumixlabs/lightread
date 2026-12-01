@@ -20,8 +20,8 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@kumix/ui/motion/context-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/motion/tooltip";
 import { ScrollArea, ScrollBar } from "@kumix/ui/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/ui/tooltip";
 import { getFileIcon as getExtFileIcon } from "@/components/explorer/file-tree-node";
 import { AUDIO_EXTENSIONS } from "@/lib/file-types/registry";
 import { cn } from "@/lib/utils";
@@ -205,16 +205,15 @@ export function TabBar() {
         </ScrollArea>
       </div>
       <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              onClick={() => window.__lightread?.openFile()}
-              className="text-muted-foreground hover:bg-background hover:text-foreground flex w-8 shrink-0 items-center justify-center transition-colors"
-              aria-label="Open file (Ctrl+O)"
-            />
-          }
-        >
-          <Plus className="size-4" />
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={() => window.__lightread?.openFile()}
+            className="text-muted-foreground hover:bg-background hover:text-foreground flex w-8 shrink-0 items-center justify-center transition-colors"
+            aria-label="Open file (Ctrl+O)"
+          >
+            <Plus className="size-4" />
+          </button>
         </TooltipTrigger>
         <TooltipContent>Open File (Ctrl+O)</TooltipContent>
       </Tooltip>

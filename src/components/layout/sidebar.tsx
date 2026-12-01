@@ -1,12 +1,14 @@
+import { useRef } from "react";
 import { ScrollArea as BaseScrollArea } from "@base-ui/react/scroll-area";
-import { BookOpenText, ChevronsDownUp, FolderOpen, FolderX, RefreshCw, Search } from "lucide-react";
+import { ChevronsDownUp, FolderOpen, FolderX, Search, X } from "lucide-react";
 
-import { Badge } from "@kumix/ui/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/motion/tooltip";
+import { Badge } from "@kumix/ui/reui/badge";
 import { Button } from "@kumix/ui/ui/button";
 import { Input } from "@kumix/ui/ui/input";
 import { ScrollArea } from "@kumix/ui/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/ui/tooltip";
 import { FileTree } from "@/components/explorer/file-tree";
+import { cn } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
 const lr = () => window.__lightread;
@@ -15,20 +17,25 @@ export function Sidebar() {
   const rootPath = useStore((s) => s.workspace.rootPath);
   const fileSearch = useStore((s) => s.fileSearch);
   const setFileSearch = useStore((s) => s.setFileSearch);
-  const refreshTree = useStore((s) => s.refreshTree);
   const collapseAll = useStore((s) => s.collapseAll);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const hasFolder = !!rootPath;
 
   return (
     <div className="bg-sidebar text-sidebar-foreground flex h-full flex-col">
       <div className="border-sidebar-border flex h-11 shrink-0 items-center gap-2 border-b px-2.5">
-        <BookOpenText className="text-primary size-5 shrink-0" />
+        <img
+          src="/favicon.png"
+          alt="LightRead"
+          className="size-6 shrink-0 select-none"
+          draggable={false}
+        />
         <span className="truncate text-sm font-semibold">
           Light<span className="text-primary">Read</span>
         </span>
         <span className="flex-1" />
-        <Badge variant="secondary" className="px-1.5 text-[10px]">
+        <Badge variant="secondary" size="xs" className="px-1.5 text-[10px]">
           v{__APP_VERSION__}
         </Badge>
       </div>
@@ -38,39 +45,45 @@ export function Sidebar() {
           <div className="relative flex-1">
             <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
             <Input
+              ref={searchInputRef}
               value={fileSearch}
               onChange={(e) => setFileSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && fileSearch) {
+                  e.preventDefault();
+                  setFileSearch("");
+                }
+              }}
               placeholder="Search files..."
-              className="border-sidebar-border bg-background/50 h-8 pr-2 pl-8 text-xs"
+              className={cn(
+                "border-sidebar-border bg-background/50 h-8 pl-8 text-xs",
+                fileSearch ? "pr-7" : "pr-2",
+              )}
             />
+            {fileSearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFileSearch("");
+                  searchInputRef.current?.focus();
+                }}
+                aria-label="Clear search"
+                className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded transition-colors"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
           </div>
           <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-sidebar-foreground/70 hover:text-sidebar-foreground size-7 shrink-0"
-                  onClick={refreshTree}
-                />
-              }
-            >
-              <RefreshCw className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Refresh</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-sidebar-foreground/70 hover:text-sidebar-foreground size-7 shrink-0"
-                  onClick={collapseAll}
-                />
-              }
-            >
-              <ChevronsDownUp className="size-3.5" />
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-sidebar-foreground/70 hover:text-sidebar-foreground size-7 shrink-0"
+                onClick={collapseAll}
+              >
+                <ChevronsDownUp className="size-3.5" />
+              </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom">Collapse All</TooltipContent>
           </Tooltip>

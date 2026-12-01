@@ -2,6 +2,35 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## 0.2.7 - 01-12-2026
+
+### Changed
+
+- **beUI Motion & ReUI UI polish**: updated Settings controls to `@kumix/ui/motion` (`Switch`, `MorphSelect` for Markdown default mode & Syntax highlighting, and `BubbleSlider` for font size & line height), migrated `Tooltip` (`App`, `Sidebar`, `Toolbar`, `TabBar`), `CopyButton` (code viewer & markdown fenced blocks), `Edit`/`View` action buttons (`CodeViewer`), and `Badge` (`Sidebar`) to `@kumix/ui/reui/badge`.
+- **Code viewer action bar**: aligned `Edit` and `Copy` buttons side-by-side horizontally with matching `h-7` sizing.
+- **Smooth sidebar toggle animation**: toggling sidebar visibility (`Ctrl+B`) now smoothly animates panel width and opacity (respecting reduced motion) while preserving resize constraints and persistent editor state.
+- **Sidebar brand icon**: replaced the generic book icon in the sidebar header with the LightRead app icon (`/favicon.png`).
+- **Primary brand color**: updated `--primary` tokens in light and dark themes from indigo-violet to azure blue matching the LightRead logo.
+- **Dependencies**: updated `@kumix/ui` (`^0.7.0`), `@tauri-apps/api` / `@tauri-apps/cli` (`^2.13.0`), `@tauri-apps/plugin-dialog` (`^2.9.0`), `lucide-react` (`^1.85.0`), `react-resizable-panels` (`^4.27.0`), and lockfiles.
+
+### Fixed
+
+- **Touchpad elastic overscroll**: locked `html`, `body`, `#root`, and viewer/sidebar scroll containers with `overscroll-behavior: none` and `h-full w-full` root sizing so two-finger touchpad scrolling no longer rubber-bands the app shell away from window edges.
+- **Literal Replace All**: `replaceAllMatches` in Find & Replace now treats `$` patterns (`$$`, `$&`, `$1`) in replacement strings as literal text.
+- **Cross-platform path normalization**: moved `toPosix()` to `src/lib/utils.ts` and normalized workspace root, open tabs, Save As targets, watcher events, and restored session paths.
+- **Welcome screen update badge**: `StatusBar` now renders `UpdateBadge` even when no tab is active so update notifications and download progress stay visible on the welcome screen.
+- **Duplicate Markdown heading TOC jumps**: deduplicated Markdown heading anchor IDs (`-1`, `-2`, ...) across outline generation and rendered headings so clicking repeated subheadings (such as identical `###` sections under different `##` chapters) scrolls to the intended section instead of the first occurrence.
+- **Windows-safe background auto-update**: split `update.download()` from `update.install()` so Windows NSIS never exits/restarts the app while tabs have unsaved changes, prevented duplicate `check()` calls & concurrent update runs, and deferred the startup update check until disk settings (`config.json`) finish syncing.
+
+### Added
+
+- **Sidebar search clear button**: added an inline `X` clear button (plus `Escape` support) to the sidebar file search input when a query is entered.
+- **Unit tests**: added tests for `app-store` save/close/watcher invariants, `replaceAllMatches` & `toPosix`, and Rust project search filtering & UTF-8 line truncation.
+
+### Removed
+
+- **Manual sidebar refresh button**: removed the redundant refresh button next to the sidebar search input (workspace tree updates automatically via the recursive filesystem watcher and internal file operations).
+
 ## 0.2.6 - 25-11-2026
 
 ### Added
