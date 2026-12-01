@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Maximize, Minimize, ZoomIn, ZoomOut } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { cn, formatBytes } from "@/lib/utils";
 import type { LoadedFile } from "@/types";
@@ -10,6 +11,7 @@ interface ImageViewerProps {
 }
 
 export function ImageViewer({ file }: ImageViewerProps) {
+  const t = useTranslations("Viewer");
   const src = convertFileSrc(file.path);
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -110,7 +112,7 @@ export function ImageViewer({ file }: ImageViewerProps) {
           <button
             onClick={zoomOut}
             className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded transition-colors"
-            title="Zoom out"
+            title={t("zoomOut")}
           >
             <ZoomOut className="size-4" />
           </button>
@@ -120,7 +122,7 @@ export function ImageViewer({ file }: ImageViewerProps) {
           <button
             onClick={zoomIn}
             className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded transition-colors"
-            title="Zoom in"
+            title={t("zoomIn")}
           >
             <ZoomIn className="size-4" />
           </button>
@@ -128,14 +130,14 @@ export function ImageViewer({ file }: ImageViewerProps) {
           <button
             onClick={actualSize}
             className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded transition-colors"
-            title="Actual size"
+            title={t("actualSize")}
           >
             <Minimize className="size-4" />
           </button>
           <button
             onClick={reset}
             className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded transition-colors"
-            title="Fit to window"
+            title={t("fitToWindow")}
           >
             <Maximize className="size-4" />
           </button>
@@ -164,7 +166,7 @@ export function ImageViewer({ file }: ImageViewerProps) {
           </div>
         )}
         {error ? (
-          <div className="text-muted-foreground text-sm">Failed to load image</div>
+          <div className="text-muted-foreground text-sm">{t("imageFailed")}</div>
         ) : (
           <img
             ref={imgRef}

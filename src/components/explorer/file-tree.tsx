@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { FilePlus2, FolderPlus } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import {
   ContextMenu,
@@ -33,6 +34,8 @@ function filterTree(nodes: FileNode[], query: string): FileNode[] {
 }
 
 export function FileTree() {
+  const t = useTranslations("Sidebar");
+  const treeT = useTranslations("Tree");
   const tree = useStore((s) => s.workspace.tree);
   const loading = useStore((s) => s.workspace.loading);
   const fileSearch = useStore((s) => s.fileSearch);
@@ -94,15 +97,15 @@ export function FileTree() {
   const cancelFsEdit = useStore((s) => s.cancelFsEdit);
 
   const newMenu = (
-    <ContextMenuContent ariaLabel="Workspace actions">
-      <ContextMenuLabel>{rootName ?? "Workspace"}</ContextMenuLabel>
+    <ContextMenuContent ariaLabel={t("workspaceActions")}>
+      <ContextMenuLabel>{rootName ?? t("workspaceLabel")}</ContextMenuLabel>
       <ContextMenuItem onSelect={() => rootPath && beginCreate(rootPath, "file")}>
         <FilePlus2 aria-hidden="true" className="size-4" />
-        New File
+        {t("newFile")}
       </ContextMenuItem>
       <ContextMenuItem onSelect={() => rootPath && beginCreate(rootPath, "dir")}>
         <FolderPlus aria-hidden="true" className="size-4" />
-        New Folder
+        {t("newFolder")}
       </ContextMenuItem>
     </ContextMenuContent>
   );
@@ -116,7 +119,7 @@ export function FileTree() {
   if (loading) {
     return (
       <div className="text-muted-foreground flex items-center justify-center py-8 text-sm">
-        Loading...
+        {t("loading")}
       </div>
     );
   }
@@ -127,19 +130,21 @@ export function FileTree() {
         <div
           className="flex min-h-full flex-1 flex-col py-1"
           role="tree"
-          aria-label={rootName ?? "Files"}
+          aria-label={rootName ?? t("filesAria")}
         >
           {isCreatingInRoot && (
             <NameInput
               depth={0}
-              placeholder={creating.type === "file" ? "file name" : "folder name"}
+              placeholder={
+                creating.type === "file" ? treeT("filePlaceholder") : treeT("folderPlaceholder")
+              }
               onCommit={(n) => commitCreate(n)}
               onCancel={cancelFsEdit}
             />
           )}
           {filteredTree.length === 0 ? (
             <div className="text-muted-foreground flex flex-1 items-center justify-center px-4 py-8 text-center text-sm">
-              {fileSearch ? `No files matching "${fileSearch}"` : "No files found"}
+              {fileSearch ? t("noMatches", { query: fileSearch }) : t("noFiles")}
             </div>
           ) : (
             filteredTree.map((node) => <FileTreeNode key={node.path} node={node} depth={0} />)

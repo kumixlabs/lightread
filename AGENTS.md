@@ -15,10 +15,22 @@
 # Architecture & Tech Stack
 
 - **Product**: LightRead — lightweight document reader & editor (PRD: `LightRead-PRD.md`).
-- **Core Stack**: Tauri 2 + React 19 + TypeScript + Vite + Tailwind CSS v4 + `@kumix/ui` + Lucide icons.
-- **State Management**: Zustand store at `src/stores/app-store.ts`.
+- **Core Stack**: Tauri 2 + React 19 + TypeScript + Vite + Tailwind CSS v4 + `@kumix/ui` + `use-intl` + Lucide icons.
+- **Theme, ErrorBoundary & Toast**:
+  - `applyInitialTheme(STORAGE_KEY)` (`src/hooks/use-theme.ts`) runs synchronously in `src/main.tsx` before React mounts to prevent white-flash in dark mode.
+  - `ErrorBoundary` (`src/components/providers/error-boundary.tsx`) wraps `<App />` inside `I18nProvider` so unexpected UI crashes show a localized recovery screen with reload.
+  - Uses `@kumix/ui/custom/toast` (`ToastContainer`, `toastSuccess`) and `@kumix/ui/custom/confirm-dialog` (`ConfirmDialog`) for confirmations and notifications.
+- **Internationalization (i18n)**:
+  - Uses `use-intl` via `I18nProvider` (`src/components/providers/i18n.tsx`) with message catalogs in `messages/en.json` and `messages/id.json`.
+  - Active `locale` (`"en" | "id"`) is auto-detected from `navigator.language` on first launch, persisted in `settings`, and keeps `<html lang>` in sync.
+  - Keep locale parity: every key and ICU placeholder added to `messages/en.json` must exist in `messages/id.json` (enforced by `src/lib/locale-parity.test.ts`).
+- **State Management**:
+  - Zustand store at `src/stores/app-store.ts` persisted under `STORAGE_KEY = "lightread-store"`.
+  - Use validated deep `merge` (`sanitizeSettings`) for `settings` so newly added keys keep defaults and unknown persisted values (`theme`/`locale`/`codeTheme`) safely fall back.
   - Persisted in store: `settings`, `recents`, `sessionRootPath`, `sessionTabs`, `sessionActive`.
   - Dual-write persistence: Synchronous `localStorage` for instant zero-flicker startup + Rust async disk write to OS config directory.
+- **Updater (`@tauri-apps/plugin-updater`)**:
+  - Background check + `downloadUpdate()` runs automatically on launch (`updatePendingRestart = true`), while `install()` -> `relaunch()` runs ONLY when the user manually clicks **Restart to update** in `Toolbar`, `StatusBar`, or `SettingsDialog` (and enforces the unsaved-tab guard). Never call `downloadAndInstall()`.
 - **Config Directory**: `%APPDATA%\lightread\` (Windows) or `~/.config/lightread/` (macOS/Linux).
   - Folder name is lowercase `lightread` (backward compatible: checks `LightRead` and bundle ID `com.lightread.app` on read).
   - `config.json`: App store state (settings, recents, session).
@@ -33,8 +45,8 @@
   - `components/layout/`: `AppShell`, `Sidebar`, `Toolbar`, `StatusBar`, `WelcomeScreen`.
   - `components/explorer/`: Custom recursive `FileTree` and `FileTreeNode` (lazy children per folder, inline rename/create inputs, motion animations, context menus). Do NOT replace with generic declarative tree components.
   - `components/tabs/`: `TabBar` (drag-and-drop reordering, middle-click close, context menu, dirty state indicators).
-  - `components/navigation/`: `QuickOpen` (`Ctrl+P`), `RecentDialog` (`Ctrl+R`), `ProjectSearch` (`Ctrl+Shift+F`), `FindBar` (`Ctrl+F` / `Ctrl+H`), `Breadcrumbs`.
-  - `components/settings/`: `SettingsDialog` (`Ctrl+,`) with typography (`fontSize`, `lineHeight`), line numbers, word wrap, auto-refresh, markdown default mode, code theme, auto-update toggle + update checker, and reset to defaults (theme cycling lives in `StatusBar`).
+  - `components/navigation/`: `Toolbar` (with `Restart to update` prompt and Settings button), `QuickOpen` (`Ctrl+P`), `RecentDialog` (`Ctrl+R`), `ProjectSearch` (`Ctrl+Shift+F`), `FindBar` (`Ctrl+F` / `Ctrl+H`), `Breadcrumbs`.
+  - `components/settings/`: `SettingsDialog` (`Ctrl+,`) with language (`en` / `id`), appearance, typography (`fontSize`, `lineHeight`), line numbers, word wrap, auto-refresh, markdown default mode, code theme, update checker, and reset confirmation (`ConfirmDialog`). (Quick theme cycling also lives in `StatusBar`.)
   - `components/viewers/`: Router (`viewer-router.tsx`) dispatching `code`, `markdown`, `text`, `csv`, `html`, `svg`, `image`, `media` (video/audio), and `unsupported`.
   - `lib/file-types/registry.ts`: File extension classification, MIME mapping, and viewer routing.
   - `lib/shiki.ts`: Shared Shiki highlighter singleton with lazy language loading and GitHub themes.
@@ -64,5 +76,5 @@
   - Typecheck must run via `tsc -b` (`bun run types:check`).
 - **Git & Release Conventions**:
   - NEVER commit or push automatically without explicit user instruction. Leave working tree changes staged or unstaged for review.
-  - Version source of truth is `package.json`. Keep `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` in sync on release.
+  - Version source of truth is `package.json`. Keep `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` in sync on release (enforced by `src/lib/version-sync.test.ts`).
   - Copyright: `© 2026 Kumix Labs`.

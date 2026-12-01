@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+
 import type { DownloadEvent } from "@tauri-apps/plugin-updater";
 
 import type { LoadedFile, Tab } from "@/types";
@@ -26,7 +27,7 @@ if (typeof window === "undefined" || !globalThis.localStorage) {
   });
 }
 
-let writeTextFileImpl = async (_path: string, _contents: string): Promise<void> => { };
+let writeTextFileImpl = async (_path: string, _contents: string): Promise<void> => {};
 let isTauriVal = false;
 let checkImpl: () => Promise<{
   available: boolean;
@@ -35,10 +36,10 @@ let checkImpl: () => Promise<{
   install: () => Promise<void>;
   close: () => Promise<void>;
 } | null> = async () => null;
-let relaunchImpl = async () => { };
+let relaunchImpl = async () => {};
 
 mock.module("@tauri-apps/plugin-process", () => ({
-  exit: async () => { },
+  exit: async () => {},
   relaunch: () => relaunchImpl(),
 }));
 
@@ -59,29 +60,29 @@ mock.module("@/lib/tauri-api", () => ({
   }),
   fileExists: async () => true,
   getCliArgs: async () => [],
-  grantAssetScope: async () => { },
-  startFileWatch: async () => { },
-  createFile: async () => { },
-  createDir: async () => { },
-  renamePath: async () => { },
-  deletePath: async () => { },
-  stopFileWatch: async () => { },
-  stopAllWatches: async () => { },
+  grantAssetScope: async () => {},
+  startFileWatch: async () => {},
+  createFile: async () => {},
+  createDir: async () => {},
+  renamePath: async () => {},
+  deletePath: async () => {},
+  stopFileWatch: async () => {},
+  stopAllWatches: async () => {},
   searchInProject: async () => [],
   writeTextFile: (path: string, contents: string) => writeTextFileImpl(path, contents),
   pickFile: async () => null,
   pickSavePath: async () => null,
   pickFolder: async () => null,
-  openInDefaultApp: async () => { },
+  openInDefaultApp: async () => {},
   getFileUrl: (path: string) => path,
   isTauri: () => isTauriVal,
   readAppConfig: async () => null,
-  writeAppConfig: async () => { },
-  resetWindowState: async () => { },
+  writeAppConfig: async () => {},
+  resetWindowState: async () => {},
   loadFile: async (path: string) => makeFile(path),
 }));
 
-const { useStore } = await import("./app-store");
+const { DEFAULT_SETTINGS, DIRTY_UPDATE_ERROR, useStore } = await import("./app-store");
 
 function makeFile(path: string, overrides: Partial<LoadedFile> = {}): LoadedFile {
   return {
@@ -110,10 +111,10 @@ function seedTab(tab: Tab) {
 
 describe("app-store save, close, and watcher invariants", () => {
   beforeEach(async () => {
-    writeTextFileImpl = async () => { };
+    writeTextFileImpl = async () => {};
     isTauriVal = false;
     checkImpl = async () => null;
-    relaunchImpl = async () => { };
+    relaunchImpl = async () => {};
     useStore.setState({
       tabs: [],
       activeTabId: null,
@@ -211,7 +212,15 @@ describe("app-store save, close, and watcher invariants", () => {
     expect(useStore.getState().activeTabId).toBeNull();
   });
 
-  it("downloads update without installing while tabs are dirty, then installs once clean", async () => {
+  it("deep-merges settings and guards invalid persisted theme, locale, or codeTheme", () => {
+    const merge = useStore.persist.getOptions().merge!;
+    const invalid = {
+      settings: { theme: "neon", locale: "fr", codeTheme: "missing" },
+    } as unknown as Parameters<typeof merge>[0];
+    expect(merge(invalid, useStore.getState()).settings).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("downloads update in background without auto-installing, holds dirty tabs, then installs on manual click", async () => {
     isTauriVal = true;
     let checks = 0;
     let downloads = 0;
@@ -232,38 +241,38 @@ describe("app-store save, close, and watcher invariants", () => {
         install: async () => {
           installs++;
         },
-        close: async () => { },
+        close: async () => {},
       };
     };
     relaunchImpl = async () => {
       relaunches++;
     };
 
-    seedTab({
-      id: "D:/ws/unsaved.md",
-      file: makeFile("D:/ws/unsaved.md"),
-      draft: "edited",
-    });
-
     const found = await useStore.getState().checkForUpdates();
     expect(found).toBe(true);
     expect(checks).toBe(1);
     expect(useStore.getState().updateAvailable).toBe("0.2.8");
 
-    // Auto-download finishes, but install + relaunch must wait for dirty tab
-    await useStore.getState().installUpdate();
-    expect(checks).toBe(1);
+    // Background download stages the update without auto-installing even when clean
+    await useStore.getState().downloadUpdate();
     expect(downloads).toBe(1);
     expect(installs).toBe(0);
     expect(relaunches).toBe(0);
     expect(useStore.getState().updatePendingRestart).toBe(true);
+    expect(useStore.getState().updateProgress).toBeNull();
 
-    // Retrying while still dirty keeps holding and shows error
+    // Dirty tab still blocks explicit manual install without re-downloading
+    seedTab({
+      id: "D:/ws/unsaved.md",
+      file: makeFile("D:/ws/unsaved.md"),
+      draft: "edited",
+    });
     await useStore.getState().installUpdate();
+    expect(downloads).toBe(1);
     expect(installs).toBe(0);
-    expect(useStore.getState().updateError).toContain("Save or discard");
+    expect(useStore.getState().updateError).toBe(DIRTY_UPDATE_ERROR);
 
-    // Once saved, clicking restart installs staged update and relaunches without re-downloading
+    // Once saved, explicit click installs staged update and relaunches without re-downloading
     await useStore.getState().saveTab("D:/ws/unsaved.md");
     await useStore.getState().installUpdate();
     expect(downloads).toBe(1);
@@ -271,7 +280,7 @@ describe("app-store save, close, and watcher invariants", () => {
     expect(relaunches).toBe(1);
   });
 
-  it("deduplicates concurrent installUpdate calls", async () => {
+  it("deduplicates concurrent downloadUpdate and installUpdate calls", async () => {
     isTauriVal = true;
     let downloads = 0;
     let installs = 0;
@@ -289,16 +298,17 @@ describe("app-store save, close, and watcher invariants", () => {
       install: async () => {
         installs++;
       },
-      close: async () => { },
+      close: async () => {},
     });
 
-    const p1 = useStore.getState().installUpdate();
+    const p1 = useStore.getState().downloadUpdate();
     const p2 = useStore.getState().installUpdate();
     await new Promise((r) => setTimeout(r, 10));
     releaseDownload();
     await Promise.all([p1, p2]);
 
     expect(downloads).toBe(1);
-    expect(installs).toBe(1);
+    expect(installs).toBe(0);
+    expect(useStore.getState().updatePendingRestart).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { isValidTheme } from "@/hooks/use-theme";
 import {
   createDir,
   createFile,
@@ -22,9 +23,12 @@ import {
   writeTextFile,
 } from "@/lib/tauri-api";
 import { basename, toPosix } from "@/lib/utils";
-import type { AppSettings, FileNode, RecentEntry, Tab } from "@/types";
+import type { AppSettings, CodeTheme, FileNode, Locale, RecentEntry, Tab } from "@/types";
 
 export { toPosix };
+
+export const STORAGE_KEY = "lightread-store";
+export const DIRTY_UPDATE_ERROR = "ERR_DIRTY_TABS";
 
 // Path → time of our own write. Watcher events within the window are ours,
 // not external edits (debouncer fires ~500ms after the fs write).
@@ -180,9 +184,11 @@ interface AppState {
   resolvePendingClose: (action: "save" | "discard" | "cancel") => Promise<void>;
   /** Intercept window close; prompts for unsaved tabs. */
   requestAppExit: () => Promise<void>;
-  /** Check for a newer release and stage its handle without installing. */
+  /** Check for a newer release and stage its handle without downloading or installing. */
   checkForUpdates: () => Promise<boolean>;
-  /** Download + install the pending update, then relaunch (respects unsaved work). */
+  /** Download the available update in the background and mark `updatePendingRestart` when ready. */
+  downloadUpdate: () => Promise<void>;
+  /** Download if needed, install the staged update, and relaunch (explicit user click; respects unsaved work). */
   installUpdate: () => Promise<void>;
 
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -192,12 +198,36 @@ interface AppState {
   clearRecents: () => void;
 }
 
+const VALID_CODE_THEMES = new Set<CodeTheme>([
+  "auto",
+  "github-dark",
+  "github-light",
+  "one-dark-pro",
+  "dracula",
+  "nord",
+  "vitesse-dark",
+  "vitesse-light",
+  "catppuccin-mocha",
+  "catppuccin-latte",
+  "monokai",
+]);
+
+export function isValidLocale(value: unknown): value is Locale {
+  return value === "en" || value === "id";
+}
+
+export function detectLocale(): Locale {
+  if (typeof navigator === "undefined" || !navigator.language) return "en";
+  return navigator.language.toLowerCase().startsWith("id") ? "id" : "en";
+}
+
 function isDirty(tab: Tab | undefined): boolean {
   return !!tab && tab.draft !== undefined && tab.draft !== tab.file.content;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
+  locale: detectLocale(),
   fontSize: 14,
   lineHeight: 1.75,
   sidebarWidth: 260,
@@ -206,8 +236,77 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoRefresh: true,
   codeTheme: "auto",
   markdownDefaultMode: "source",
-  autoUpdate: true,
 };
+
+export function sanitizeSettings(
+  raw: Partial<Record<keyof AppSettings, unknown>> | undefined,
+  fallback: AppSettings = DEFAULT_SETTINGS,
+): AppSettings {
+  if (!raw || typeof raw !== "object") return fallback;
+  return {
+    theme: isValidTheme(raw.theme) ? raw.theme : fallback.theme,
+    locale: isValidLocale(raw.locale) ? raw.locale : fallback.locale,
+    fontSize:
+      typeof raw.fontSize === "number" && Number.isFinite(raw.fontSize)
+        ? Math.min(28, Math.max(10, raw.fontSize))
+        : fallback.fontSize,
+    lineHeight:
+      typeof raw.lineHeight === "number" && Number.isFinite(raw.lineHeight)
+        ? Math.min(3, Math.max(1, raw.lineHeight))
+        : fallback.lineHeight,
+    sidebarWidth:
+      typeof raw.sidebarWidth === "number" && Number.isFinite(raw.sidebarWidth)
+        ? Math.min(600, Math.max(200, raw.sidebarWidth))
+        : fallback.sidebarWidth,
+    showLineNumbers:
+      typeof raw.showLineNumbers === "boolean" ? raw.showLineNumbers : fallback.showLineNumbers,
+    wordWrap: typeof raw.wordWrap === "boolean" ? raw.wordWrap : fallback.wordWrap,
+    autoRefresh: typeof raw.autoRefresh === "boolean" ? raw.autoRefresh : fallback.autoRefresh,
+    codeTheme:
+      typeof raw.codeTheme === "string" && VALID_CODE_THEMES.has(raw.codeTheme as CodeTheme)
+        ? (raw.codeTheme as CodeTheme)
+        : fallback.codeTheme,
+    markdownDefaultMode:
+      raw.markdownDefaultMode === "source" || raw.markdownDefaultMode === "preview"
+        ? raw.markdownDefaultMode
+        : fallback.markdownDefaultMode,
+  };
+}
+
+function formatError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function ensureDownloaded(set: (partial: Partial<AppState>) => void): Promise<Update | null> {
+  let update = stagedUpdate;
+  if (!update) {
+    const found = await check();
+    if (!found || found.available === false) {
+      setStagedUpdate(null, false);
+      set({ updateAvailable: null, updatePendingRestart: false });
+      return null;
+    }
+    update = found;
+    setStagedUpdate(update, false);
+  }
+  set({ updateAvailable: update.version });
+  if (!stagedDownloaded) {
+    set({ updateProgress: { received: 0, total: null } });
+    let received = 0;
+    let total: number | null = null;
+    // Download only first — on Windows, downloadAndInstall() immediately
+    // launches NSIS and exits the process, bypassing the dirty-tab guard.
+    await update.download((event) => {
+      if (event.event === "Started") total = event.data.contentLength ?? null;
+      if (event.event === "Progress") received += event.data.chunkLength;
+      set({ updateProgress: { received, total } });
+    });
+    stagedDownloaded = true;
+    set({ updatePendingRestart: true });
+  }
+  set({ updateProgress: null });
+  return update;
+}
 
 const persistentAppStorage = {
   getItem: (name: string): string | null => {
@@ -829,78 +928,44 @@ export const useStore = create<AppState>()(
         const update = await check();
         if (!update || update.available === false) {
           setStagedUpdate(null, false);
-          set({ updateAvailable: null });
+          set({ updateAvailable: null, updatePendingRestart: false });
           return false;
         }
         setStagedUpdate(update, false);
-        set({ updateAvailable: update.version });
+        set({ updateAvailable: update.version, updateError: null });
         return true;
+      },
+
+      downloadUpdate: async () => {
+        if (!isTauri() || updateInFlight) return;
+        updateInFlight = true;
+        try {
+          set({ updateError: null });
+          await ensureDownloaded(set);
+        } catch (e) {
+          if (!stagedDownloaded) setStagedUpdate(null, false);
+          set({ updateProgress: null, updateError: formatError(e) });
+        } finally {
+          updateInFlight = false;
+        }
       },
 
       installUpdate: async () => {
         if (!isTauri() || updateInFlight) return;
-        const s = get();
-        if (s.updateProgress) return;
         updateInFlight = true;
         try {
           set({ updateError: null });
-          // Already downloaded and staged: finish install + relaunch once tabs are clean.
-          if (s.updatePendingRestart || stagedDownloaded) {
-            if (get().tabs.some((t) => isDirty(t))) {
-              set({ updateError: "Save or discard unsaved tabs before restarting." });
-              return;
-            }
-            if (stagedUpdate && stagedDownloaded) {
-              await stagedUpdate.install();
-              await relaunch();
-              return;
-            }
-          }
-
-          let update = stagedUpdate;
-          if (!update) {
-            const found = await check();
-            if (!found || found.available === false) {
-              setStagedUpdate(null, false);
-              set({ updateAvailable: null });
-              return;
-            }
-            update = found;
-            setStagedUpdate(update, false);
-          }
-
-          set({ updateAvailable: update.version, updateProgress: { received: 0, total: null } });
-          let received = 0;
-          let total: number | null = null;
-          // Download only first — on Windows, downloadAndInstall() immediately
-          // launches NSIS and exits the process, bypassing the dirty-tab guard.
-          await update.download((event) => {
-            switch (event.event) {
-              case "Started":
-                total = event.data.contentLength ?? null;
-                set({ updateProgress: { received: 0, total } });
-                break;
-              case "Progress":
-                received += event.data.chunkLength;
-                set({ updateProgress: { received, total } });
-                break;
-              case "Finished":
-                set({ updateProgress: null, updatePendingRestart: true });
-                break;
-            }
-          });
-          stagedDownloaded = true;
-          set({ updateProgress: null, updatePendingRestart: true });
-
+          const update = await ensureDownloaded(set);
+          if (!update) return;
           if (get().tabs.some((t) => isDirty(t))) {
-            // Never install/restart away unsaved work — hold for manual click.
+            set({ updateError: DIRTY_UPDATE_ERROR });
             return;
           }
           await update.install();
           await relaunch();
         } catch (e) {
           if (!stagedDownloaded) setStagedUpdate(null, false);
-          set({ updateProgress: null, updateError: `Update failed: ${String(e)}` });
+          set({ updateProgress: null, updateError: formatError(e) });
         } finally {
           updateInFlight = false;
         }
@@ -958,10 +1023,10 @@ export const useStore = create<AppState>()(
       clearRecents: () => set({ recents: [] }),
     }),
     {
-      name: "lightread-store",
+      name: STORAGE_KEY,
       storage: createJSONStorage(() => persistentAppStorage),
-      // Deep-merge settings so newly added defaults (e.g. lineHeight) survive
-      // restores from older persisted states instead of coming back undefined.
+      // Deep-merge + validate settings so newly added defaults (e.g. lineHeight,
+      // locale) keep defaults and unknown persisted values cannot crash IntlProvider.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AppState>;
         const rawRecents = Array.isArray(p.recents) ? p.recents : current.recents;
@@ -984,7 +1049,10 @@ export const useStore = create<AppState>()(
           sessionRootPath:
             typeof p.sessionRootPath === "string" ? toPosix(p.sessionRootPath) : null,
           recents: sanitized,
-          settings: { ...current.settings, ...(p.settings ?? {}) },
+          settings: sanitizeSettings(
+            p.settings as Partial<Record<keyof AppSettings, unknown>> | undefined,
+            current.settings,
+          ),
         };
       },
       partialize: (state) => ({

@@ -11,6 +11,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { Code2, Eye, ListTree } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useTranslations } from "use-intl";
 
 import { CopyButton } from "@kumix/ui/motion/copy-button";
 import { TextEditor } from "@/components/viewers/text-editor";
@@ -76,6 +77,7 @@ function extractToc(md: string): TocEntry[] {
 }
 
 export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownViewerProps) {
+  const t = useTranslations("Viewer");
   const activeTabId = useStore((s) => s.activeTabId);
   const setPreviewMode = useStore((s) => s.setPreviewMode);
   const openFile = useStore((s) => s.openFile);
@@ -143,14 +145,14 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
       pre: ({ children }: React.HTMLAttributes<HTMLPreElement>) => (
         <ShikiBlock>{children}</ShikiBlock>
       ),
-      h1: heading("h1"),
-      h2: heading("h2"),
-      h3: heading("h3"),
-      h4: heading("h4"),
-      h5: heading("h5"),
-      h6: heading("h6"),
+      h1: heading("h1", t),
+      h2: heading("h2", t),
+      h3: heading("h3", t),
+      h4: heading("h4", t),
+      h5: heading("h5", t),
+      h6: heading("h6", t),
     }),
-    [handleLinkClick, file.path],
+    [handleLinkClick, file.path, t],
   );
 
   const markdown = useMemo(
@@ -220,17 +222,17 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
           onClick={() => toggle(true)}
           icon={<Eye className="size-3.5" />}
         >
-          Preview
+          {t("preview")}
         </ModeButton>
         <ModeButton
           active={!previewMode}
           onClick={() => toggle(false)}
           icon={<Code2 className="size-3.5" />}
         >
-          Source
+          {t("source")}
         </ModeButton>
         {draft !== undefined && draft !== file.content && (
-          <span className="text-muted-foreground ml-2 text-xs">unsaved changes</span>
+          <span className="text-muted-foreground ml-2 text-xs">{t("unsavedChanges")}</span>
         )}
         {previewMode && toc.length >= 3 && (
           <>
@@ -240,7 +242,7 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
               onClick={() => setShowToc((v) => !v)}
               icon={<ListTree className="size-3.5" />}
             >
-              Outline
+              {t("outline")}
             </ModeButton>
           </>
         )}
@@ -271,7 +273,7 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
         {previewMode && showToc && toc.length >= 3 && (
           <nav className="border-border hidden w-56 shrink-0 overflow-y-auto border-l px-4 py-6 text-sm lg:block">
             <p className="text-muted-foreground mb-2 text-xs font-semibold tracking-wide uppercase">
-              On this page
+              {t("onThisPage")}
             </p>
             <ul className="space-y-1">
               {toc.map((h) => (
@@ -326,7 +328,10 @@ function ModeButton({
 }
 
 // Build heading renderers that expose data-anchor + hover anchor link (GitHub-style).
-function heading(tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+function heading(
+  tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6",
+  t: ReturnType<typeof useTranslations<"Viewer">>,
+) {
   const Component = ({ children, ...rest }: React.HTMLAttributes<HTMLHeadingElement>) => {
     const text = extractText(children);
     const id = slugify(text);
@@ -354,8 +359,8 @@ function heading(tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
           },
           className:
             "absolute -left-5 top-1/2 -translate-y-1/2 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground hover:!text-foreground",
-          title: "Copy section link",
-          "aria-label": `Copy anchor link to section ${text}`,
+          title: t("copySectionLink"),
+          "aria-label": t("copyAnchorAria", { text }),
         },
         copied ? "✓" : "#",
       ),
@@ -367,6 +372,7 @@ function heading(tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
 
 /** Collapsed-by-default YAML frontmatter panel. */
 function Frontmatter({ data }: { data: FrontmatterData }) {
+  const t = useTranslations("Viewer");
   const [open, setOpen] = useState(false);
   return (
     <div className="mb-6">
@@ -374,8 +380,7 @@ function Frontmatter({ data }: { data: FrontmatterData }) {
         onClick={() => setOpen((v) => !v)}
         className="text-muted-foreground hover:text-foreground text-xs transition-colors"
       >
-        {open ? "▾" : "▸"} Frontmatter · {data.pairs.length} field
-        {data.pairs.length !== 1 ? "s" : ""}
+        {open ? "▾" : "▸"} {t("frontmatterFields", { count: data.pairs.length })}
       </button>
       {open && (
         <dl className="border-border bg-muted/30 mt-2 grid gap-x-4 gap-y-1 rounded-lg border p-3 text-xs sm:grid-cols-[minmax(0,10rem)_1fr]">
@@ -404,6 +409,7 @@ function extractText(node: React.ReactNode): string {
 
 /** A fenced code block: shiki HTML once loaded, plain pre before that. */
 function ShikiBlock({ children }: { children?: React.ReactNode }) {
+  const t = useTranslations("Viewer");
   const isDark = useIsDark();
   const [html, setHtml] = useState<string | null>(null);
   const { code, lang } = useMemo(() => extractCode(children), [children]);
@@ -445,7 +451,7 @@ function ShikiBlock({ children }: { children?: React.ReactNode }) {
       <CopyButton
         value={code}
         className="bg-background/80 absolute top-2 right-2 size-7 justify-center rounded-md px-0 opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
-        title="Copy code"
+        title={t("copyCode")}
       />
     </div>
   );

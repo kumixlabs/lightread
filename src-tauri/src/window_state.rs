@@ -5,6 +5,9 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
+const DEFAULT_WIDTH: f64 = 1200.0;
+const DEFAULT_HEIGHT: f64 = 800.0;
+
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
 pub struct WindowState {
     pub width: u32,
@@ -167,7 +170,7 @@ pub fn reset_window_state(app: AppHandle, window: WebviewWindow) -> Result<(), S
         }
     }
     let _ = window.unmaximize();
-    let _ = window.set_size(tauri::LogicalSize::new(1200.0, 800.0));
+    let _ = window.set_size(tauri::LogicalSize::new(DEFAULT_WIDTH, DEFAULT_HEIGHT));
     let _ = window.center();
     Ok(())
 }

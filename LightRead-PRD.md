@@ -2,7 +2,7 @@
 
 **Product:** LightRead\
 **Tagline:** Read. Edit. Preview. Nothing Else.\
-**Status:** Released (`v0.2.8`)\
+**Status:** Released (`v0.3.0`)\
 **Platforms:** Windows, macOS, Linux\
 **Primary Audience:** Anyone who needs to open, read, and lightly edit
 documents without launching a full code editor.
@@ -670,8 +670,10 @@ globbing. `delete_path` moves to the OS trash (never a permanent delete).
 -   Single-instance behavior: opening a file when LightRead is already
     running focuses the app and opens a tab (args forwarded via
     single-instance plugin event).
--   In-app auto-updater: Tauri updater plugin verifying against GitHub
-    Releases latest artifacts with minisign cryptographic signatures.
+-   In-app updater: Tauri updater plugin verifying against GitHub
+    Releases latest artifacts with minisign cryptographic signatures
+    (automatic background check & download on launch, manual Restart
+    to update confirmation).
 -   DPI-aware rendering (Tauri default).
 
 ---
@@ -682,10 +684,10 @@ Dual-persisted (`localStorage` via zustand persist + OS config directory
 `lightread/config.json`, plus `lightread/window-state.json` for window
 geometry):
 
--   `settings`: `theme`, `fontSize`, `lineHeight`, `sidebarWidth`,
+-   `settings`: `theme`, `locale`, `fontSize`, `lineHeight`, `sidebarWidth`,
     `showLineNumbers`, `wordWrap`, `autoRefresh`, `codeTheme`,
-    `markdownDefaultMode`, `autoUpdate`. Deep-merged with defaults on
-    hydrate to keep newly added settings resilient.
+    `markdownDefaultMode`. Validated deep-merge with defaults on
+    hydrate/sync to keep newly added settings resilient.
 -   `recents`: 20 dirs + 50 files cap.
 -   `sessionRootPath` / `sessionTabs` / `sessionActive`: open workspace
     and tab **paths** restored on launch. Drafts (unsaved content) are

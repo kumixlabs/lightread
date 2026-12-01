@@ -1,31 +1,34 @@
 import { Clock, FilePlus, FileText, Folder, FolderOpen, X } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { Button } from "@kumix/ui/ui/button";
 import { useStore } from "@/stores/app-store";
 
 const lr = () => window.__lightread;
 
-const SHORTCUTS: { keys: string; label: string }[] = [
-  { keys: "Ctrl+O", label: "Open File" },
-  { keys: "Ctrl+Shift+O", label: "Open Folder" },
-  { keys: "Ctrl+P", label: "Quick Open" },
-  { keys: "Ctrl+R", label: "Open Recent" },
-  { keys: "Ctrl+B", label: "Toggle Sidebar" },
-  { keys: "Ctrl+F", label: "Find in File" },
-  { keys: "Ctrl+H", label: "Find & Replace" },
-  { keys: "Ctrl+Shift+F", label: "Project Search" },
-  { keys: "Ctrl+S", label: "Save" },
-  { keys: "Ctrl+Shift+S", label: "Save As" },
-  { keys: "Ctrl+Shift+V", label: "Markdown Preview" },
-  { keys: "Ctrl+W", label: "Close Tab" },
-  { keys: "Ctrl+Tab", label: "Next Tab" },
-  { keys: "Ctrl+Shift+Tab", label: "Previous Tab" },
-  { keys: "Ctrl+= / - / 0", label: "Font Size" },
-  { keys: "Ctrl+,", label: "Settings" },
-  { keys: "F11", label: "Fullscreen" },
-];
+const SHORTCUT_KEYS = [
+  { keys: "Ctrl+O", keyId: "openFile" },
+  { keys: "Ctrl+Shift+O", keyId: "openFolder" },
+  { keys: "Ctrl+P", keyId: "quickOpen" },
+  { keys: "Ctrl+R", keyId: "openRecent" },
+  { keys: "Ctrl+B", keyId: "toggleSidebar" },
+  { keys: "Ctrl+F", keyId: "findInFile" },
+  { keys: "Ctrl+H", keyId: "findReplace" },
+  { keys: "Ctrl+Shift+F", keyId: "projectSearch" },
+  { keys: "Ctrl+S", keyId: "save" },
+  { keys: "Ctrl+Shift+S", keyId: "saveAs" },
+  { keys: "Ctrl+Shift+V", keyId: "markdownPreview" },
+  { keys: "Ctrl+W", keyId: "closeTab" },
+  { keys: "Ctrl+Tab", keyId: "nextTab" },
+  { keys: "Ctrl+Shift+Tab", keyId: "prevTab" },
+  { keys: "Ctrl+= / - / 0", keyId: "fontSize" },
+  { keys: "Ctrl+,", keyId: "settings" },
+  { keys: "F11", keyId: "fullscreen" },
+] as const;
 
 export function WelcomeScreen() {
+  const t = useTranslations("Welcome");
+  const appT = useTranslations("App");
   const recents = useStore((s) => s.recents);
   const openFile = useStore((s) => s.openFile);
   const openFolder = useStore((s) => s.openFolder);
@@ -37,13 +40,13 @@ export function WelcomeScreen() {
 
   return (
     <div className="from-background to-muted/30 flex h-full flex-col items-center justify-center overflow-auto overscroll-none bg-linear-to-b p-8">
-      <h1 className="text-4xl font-bold tracking-tight">LightRead</h1>
-      <p className="text-muted-foreground mt-1.5 text-base">Read. Edit. Preview. Nothing Else.</p>
+      <h1 className="text-4xl font-bold tracking-tight">{appT("name")}</h1>
+      <p className="text-muted-foreground mt-1.5 text-base">{appT("tagline")}</p>
 
       <div className="mt-8 flex gap-2.5">
         <Button size="lg" className="h-10 px-5" onClick={() => lr()?.openFile()}>
           <FilePlus className="size-4" />
-          Open File
+          {t("openFile")}
         </Button>
         <Button
           size="lg"
@@ -52,7 +55,7 @@ export function WelcomeScreen() {
           onClick={() => lr()?.openFolder()}
         >
           <FolderOpen className="size-4" />
-          Open Folder
+          {t("openFolder")}
         </Button>
       </div>
 
@@ -63,7 +66,7 @@ export function WelcomeScreen() {
               <div>
                 <h3 className="text-muted-foreground mb-2.5 flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
                   <Folder className="size-3.5" />
-                  Recent Projects
+                  {t("recentProjects")}
                 </h3>
                 <div className="space-y-0.5">
                   {recentDirs.map((r) => (
@@ -82,7 +85,7 @@ export function WelcomeScreen() {
                       </button>
                       <button
                         type="button"
-                        title="Remove from recents"
+                        title={t("removeFromRecents")}
                         onClick={(e) => {
                           e.stopPropagation();
                           removeRecent(r.path);
@@ -100,7 +103,7 @@ export function WelcomeScreen() {
               <div>
                 <h3 className="text-muted-foreground mb-2.5 flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
                   <FileText className="size-3.5" />
-                  Recent Files
+                  {t("recentFiles")}
                 </h3>
                 <div className="space-y-0.5">
                   {recentFiles.map((r) => (
@@ -119,7 +122,7 @@ export function WelcomeScreen() {
                       </button>
                       <button
                         type="button"
-                        title="Remove from recents"
+                        title={t("removeFromRecents")}
                         onClick={(e) => {
                           e.stopPropagation();
                           removeRecent(r.path);
@@ -139,12 +142,12 @@ export function WelcomeScreen() {
         <div className={hasRecents ? "" : "md:col-span-3"}>
           <h3 className="text-muted-foreground mb-2.5 flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
             <Clock className="size-3.5" />
-            Shortcuts
+            {t("shortcuts")}
           </h3>
           <div className="space-y-1">
-            {SHORTCUTS.map((s) => (
+            {SHORTCUT_KEYS.map((s) => (
               <div key={s.keys} className="flex items-center justify-between text-[13px]">
-                <span className="text-muted-foreground">{s.label}</span>
+                <span className="text-muted-foreground">{t(`shortcut.${s.keyId}`)}</span>
                 <kbd className="border-border bg-muted text-muted-foreground rounded border px-1.5 py-0.5 font-mono text-[10px]">
                   {s.keys}
                 </kbd>

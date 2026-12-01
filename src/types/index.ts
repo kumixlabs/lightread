@@ -69,6 +69,7 @@ export interface RecentEntry {
 }
 
 export type Theme = "light" | "dark" | "system";
+export type Locale = "en" | "id";
 
 export type CodeTheme =
   | "auto"
@@ -85,6 +86,7 @@ export type CodeTheme =
 
 export interface AppSettings {
   theme: Theme;
+  locale: Locale;
   fontSize: number;
   lineHeight: number;
   sidebarWidth: number;
@@ -93,6 +95,4 @@ export interface AppSettings {
   autoRefresh: boolean;
   codeTheme: CodeTheme;
   markdownDefaultMode: "source" | "preview";
-  /** Automatically download, install, and relaunch on new releases (checked at launch). */
-  autoUpdate: boolean;
 }

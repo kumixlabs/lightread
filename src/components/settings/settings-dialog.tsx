@@ -1,7 +1,9 @@
 import { useState } from "react";
 import {
+  ArrowRight,
   CheckCircle2,
   Download,
+  Globe,
   Loader2,
   Palette,
   RefreshCw,
@@ -10,9 +12,13 @@ import {
   Save,
   Settings,
   Sparkles,
+  SunMoon,
   Type,
 } from "lucide-react";
+import { useTranslations } from "use-intl";
 
+import { ConfirmDialog } from "@kumix/ui/custom/confirm-dialog";
+import { toastSuccess } from "@kumix/ui/custom/toast";
 import { BubbleSlider } from "@kumix/ui/motion/range-slider-bubble";
 import {
   MorphSelect,
@@ -25,11 +31,11 @@ import { Switch } from "@kumix/ui/motion/switch";
 import { Button } from "@kumix/ui/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@kumix/ui/ui/dialog";
 import { formatBytes } from "@/lib/utils";
-import { useStore } from "@/stores/app-store";
-import type { CodeTheme } from "@/types";
+import { DIRTY_UPDATE_ERROR, useStore } from "@/stores/app-store";
+import type { CodeTheme, Locale, Theme } from "@/types";
 
-const CODE_THEME_OPTIONS: { value: CodeTheme; label: string }[] = [
-  { value: "auto", label: "Auto (follow theme)" },
+const CODE_THEME_IDS: { value: CodeTheme; label?: string }[] = [
+  { value: "auto" },
   { value: "github-dark", label: "GitHub Dark" },
   { value: "github-light", label: "GitHub Light" },
   { value: "one-dark-pro", label: "One Dark Pro" },
@@ -62,177 +68,237 @@ function SettingRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-3">
-      <div className="flex items-center gap-3">
-        <div className="bg-muted/60 flex size-8 items-center justify-center rounded-lg">
+    <div className="flex min-w-0 items-center justify-between gap-4 py-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="bg-muted/60 flex size-8 shrink-0 items-center justify-center rounded-lg">
           <Icon className="text-muted-foreground size-4" />
         </div>
-        <div>
+        <div className="min-w-0">
           <p className="text-sm font-medium">{label}</p>
           {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
         </div>
       </div>
-      {children}
+      <div className="shrink-0">{children}</div>
     </div>
   );
 }
 
 export function SettingsDialog() {
+  const t = useTranslations("Settings");
+  const appT = useTranslations("App");
   const open = useStore((s) => s.settingsOpen);
   const setOpen = useStore((s) => s.setSettingsOpen);
   const settings = useStore((s) => s.settings);
   const updateSettings = useStore((s) => s.updateSettings);
   const resetSettings = useStore((s) => s.resetSettings);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleReset = () => {
+    setConfirmReset(false);
+    resetSettings();
+    toastSuccess({ message: t("resetSuccess") });
+  };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent
-        showCloseButton
-        className="border-border w-140 max-w-[92vw] gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[92vw]"
-      >
-        <DialogTitle className="sr-only">Settings</DialogTitle>
-        <div className="border-border flex items-center gap-2 border-b px-5 py-4">
-          <Settings className="text-muted-foreground size-5" />
-          <h2 className="text-base font-semibold">Settings</h2>
-        </div>
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          showCloseButton
+          className="border-border w-140 max-w-[92vw] gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[92vw]"
+        >
+          <DialogTitle className="sr-only">{t("title")}</DialogTitle>
+          <div className="border-border flex min-w-0 items-center gap-2 border-b px-5 py-4 pr-12">
+            <Settings className="text-muted-foreground size-5 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold">{t("title")}</h2>
+              <p className="text-muted-foreground truncate text-xs">{t("description")}</p>
+            </div>
+          </div>
 
-        <div className="max-h-[70vh] overflow-y-auto px-5 pb-4">
-          <SectionTitle>Editor</SectionTitle>
-          <SettingRow icon={Type} label="Font size" hint={`${settings.fontSize}px`}>
-            <div className="w-52">
-              <BubbleSlider
-                aria-label="Font size"
-                value={settings.fontSize}
-                onValueChange={(fontSize) => updateSettings({ fontSize })}
-                min={10}
-                max={28}
-                step={1}
-                format={(v) => `${v}px`}
-                className="h-12 px-3 pb-3"
+          <div className="max-h-[70vh] min-w-0 overflow-y-auto overscroll-none px-5 pb-4">
+            <SectionTitle>{t("general")}</SectionTitle>
+            <SettingRow icon={Globe} label={t("language")} hint={t("languageHint")}>
+              <div className="w-52">
+                <MorphSelect
+                  value={settings.locale}
+                  onValueChange={(v) => updateSettings({ locale: v as Locale })}
+                >
+                  <MorphSelectTrigger>
+                    <MorphSelectValue />
+                  </MorphSelectTrigger>
+                  <MorphSelectContent>
+                    <MorphSelectItem value="en">English</MorphSelectItem>
+                    <MorphSelectItem value="id">Indonesia</MorphSelectItem>
+                  </MorphSelectContent>
+                </MorphSelect>
+              </div>
+            </SettingRow>
+            <div className="border-border border-t" />
+            <SettingRow icon={SunMoon} label={t("appearance")} hint={t("appearanceHint")}>
+              <div className="w-52">
+                <MorphSelect
+                  value={settings.theme}
+                  onValueChange={(v) => updateSettings({ theme: v as Theme })}
+                >
+                  <MorphSelectTrigger>
+                    <MorphSelectValue />
+                  </MorphSelectTrigger>
+                  <MorphSelectContent>
+                    <MorphSelectItem value="system">{appT("mode.system")}</MorphSelectItem>
+                    <MorphSelectItem value="light">{appT("mode.light")}</MorphSelectItem>
+                    <MorphSelectItem value="dark">{appT("mode.dark")}</MorphSelectItem>
+                  </MorphSelectContent>
+                </MorphSelect>
+              </div>
+            </SettingRow>
+
+            <SectionTitle>{t("editor")}</SectionTitle>
+            <SettingRow icon={Type} label={t("fontSize")} hint={`${settings.fontSize}px`}>
+              <div className="w-52">
+                <BubbleSlider
+                  aria-label={t("fontSize")}
+                  value={settings.fontSize}
+                  onValueChange={(fontSize) => updateSettings({ fontSize })}
+                  min={10}
+                  max={28}
+                  step={1}
+                  format={(v) => `${v}px`}
+                  className="h-12 px-3 pb-3"
+                />
+              </div>
+            </SettingRow>
+            <div className="border-border border-t" />
+            <SettingRow
+              icon={Ruler}
+              label={t("lineHeight")}
+              hint={`${settings.lineHeight.toFixed(2)}`}
+            >
+              <div className="w-52">
+                <BubbleSlider
+                  aria-label={t("lineHeight")}
+                  value={settings.lineHeight}
+                  onValueChange={(lineHeight) => updateSettings({ lineHeight })}
+                  min={1}
+                  max={3}
+                  step={0.05}
+                  format={(v) => v.toFixed(2)}
+                  className="h-12 px-3 pb-3"
+                />
+              </div>
+            </SettingRow>
+            <div className="border-border border-t" />
+            <SettingRow icon={Type} label={t("lineNumbers")} hint={t("lineNumbersHint")}>
+              <Switch
+                ariaLabel={t("lineNumbers")}
+                checked={settings.showLineNumbers}
+                onCheckedChange={(v) => updateSettings({ showLineNumbers: v })}
               />
-            </div>
-          </SettingRow>
-          <div className="border-border border-t" />
-          <SettingRow icon={Ruler} label="Line height" hint={`${settings.lineHeight.toFixed(2)}`}>
-            <div className="w-52">
-              <BubbleSlider
-                aria-label="Line height"
-                value={settings.lineHeight}
-                onValueChange={(lineHeight) => updateSettings({ lineHeight })}
-                min={1}
-                max={3}
-                step={0.05}
-                format={(v) => v.toFixed(2)}
-                className="h-12 px-3 pb-3"
+            </SettingRow>
+            <div className="border-border border-t" />
+            <SettingRow icon={Type} label={t("wordWrap")} hint={t("wordWrapHint")}>
+              <Switch
+                ariaLabel={t("wordWrap")}
+                checked={settings.wordWrap}
+                onCheckedChange={(v) => updateSettings({ wordWrap: v })}
               />
-            </div>
-          </SettingRow>
-          <div className="border-border border-t" />
-          <SettingRow icon={Type} label="Line numbers" hint="Show line numbers in code viewer">
-            <Switch
-              ariaLabel="Line numbers"
-              checked={settings.showLineNumbers}
-              onCheckedChange={(v) => updateSettings({ showLineNumbers: v })}
-            />
-          </SettingRow>
-          <div className="border-border border-t" />
-          <SettingRow icon={Type} label="Word wrap" hint="Wrap long lines">
-            <Switch
-              ariaLabel="Word wrap"
-              checked={settings.wordWrap}
-              onCheckedChange={(v) => updateSettings({ wordWrap: v })}
-            />
-          </SettingRow>
-          <div className="border-border border-t" />
-          <SettingRow icon={Type} label="Auto refresh" hint="Reload files on external change">
-            <Switch
-              ariaLabel="Auto refresh"
-              checked={settings.autoRefresh}
-              onCheckedChange={(v) => updateSettings({ autoRefresh: v })}
-            />
-          </SettingRow>
-          <div className="border-border border-t" />
-          <SettingRow icon={Save} label="Markdown default mode" hint="Initial mode for .md files">
-            <div className="w-52">
-              <MorphSelect
-                value={settings.markdownDefaultMode}
-                onValueChange={(v) =>
-                  updateSettings({
-                    markdownDefaultMode: v as "source" | "preview",
-                  })
-                }
-              >
-                <MorphSelectTrigger>
-                  <MorphSelectValue />
-                </MorphSelectTrigger>
-                <MorphSelectContent>
-                  <MorphSelectItem value="source">Editable source</MorphSelectItem>
-                  <MorphSelectItem value="preview">Rendered preview</MorphSelectItem>
-                </MorphSelectContent>
-              </MorphSelect>
-            </div>
-          </SettingRow>
+            </SettingRow>
+            <div className="border-border border-t" />
+            <SettingRow icon={Type} label={t("autoRefresh")} hint={t("autoRefreshHint")}>
+              <Switch
+                ariaLabel={t("autoRefresh")}
+                checked={settings.autoRefresh}
+                onCheckedChange={(v) => updateSettings({ autoRefresh: v })}
+              />
+            </SettingRow>
+            <div className="border-border border-t" />
+            <SettingRow
+              icon={Save}
+              label={t("markdownDefaultMode")}
+              hint={t("markdownDefaultModeHint")}
+            >
+              <div className="w-52">
+                <MorphSelect
+                  value={settings.markdownDefaultMode}
+                  onValueChange={(v) =>
+                    updateSettings({
+                      markdownDefaultMode: v as "source" | "preview",
+                    })
+                  }
+                >
+                  <MorphSelectTrigger>
+                    <MorphSelectValue />
+                  </MorphSelectTrigger>
+                  <MorphSelectContent>
+                    <MorphSelectItem value="source">{t("editableSource")}</MorphSelectItem>
+                    <MorphSelectItem value="preview">{t("renderedPreview")}</MorphSelectItem>
+                  </MorphSelectContent>
+                </MorphSelect>
+              </div>
+            </SettingRow>
 
-          <SectionTitle>Code Theme</SectionTitle>
-          <SettingRow icon={Palette} label="Syntax highlighting" hint="Shiki color scheme">
-            <div className="w-52">
-              <MorphSelect
-                value={settings.codeTheme}
-                onValueChange={(v) => updateSettings({ codeTheme: v as CodeTheme })}
-              >
-                <MorphSelectTrigger>
-                  <MorphSelectValue placeholder="Select theme..." />
-                </MorphSelectTrigger>
-                <MorphSelectContent className="**:[[role=listbox]]:max-h-44 **:[[role=listbox]]:overflow-y-auto **:[[role=listbox]]:overscroll-none">
-                  {CODE_THEME_OPTIONS.map((item) => (
-                    <MorphSelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </MorphSelectItem>
-                  ))}
-                </MorphSelectContent>
-              </MorphSelect>
-            </div>
-          </SettingRow>
+            <SectionTitle>{t("codeTheme")}</SectionTitle>
+            <SettingRow
+              icon={Palette}
+              label={t("syntaxHighlighting")}
+              hint={t("syntaxHighlightingHint")}
+            >
+              <div className="w-52">
+                <MorphSelect
+                  value={settings.codeTheme}
+                  onValueChange={(v) => updateSettings({ codeTheme: v as CodeTheme })}
+                >
+                  <MorphSelectTrigger>
+                    <MorphSelectValue placeholder={t("selectThemePlaceholder")} />
+                  </MorphSelectTrigger>
+                  <MorphSelectContent className="**:[[role=listbox]]:max-h-44 **:[[role=listbox]]:overflow-y-auto **:[[role=listbox]]:overscroll-none">
+                    {CODE_THEME_IDS.map((item) => (
+                      <MorphSelectItem key={item.value} value={item.value}>
+                        {item.label ?? t("autoTheme")}
+                      </MorphSelectItem>
+                    ))}
+                  </MorphSelectContent>
+                </MorphSelect>
+              </div>
+            </SettingRow>
 
-          <SectionTitle>Application & Updates</SectionTitle>
-          <SettingRow
-            icon={RefreshCw}
-            label="Auto-update"
-            hint="Check on launch, download & install in the background, restart when ready"
-          >
-            <Switch
-              ariaLabel="Auto-update"
-              checked={settings.autoUpdate}
-              onCheckedChange={(v) => updateSettings({ autoUpdate: v })}
-            />
-          </SettingRow>
-          <div className="border-border border-t" />
-          <UpdateCheckerRow />
-        </div>
+            <SectionTitle>{t("updates")}</SectionTitle>
+            <UpdateCheckerRow />
+          </div>
 
-        <div className="border-border bg-muted/20 flex items-center justify-between border-t px-5 py-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={resetSettings}
-            className="text-muted-foreground hover:text-foreground text-xs"
-          >
-            <RotateCcw className="mr-1.5 size-3.5" />
-            Reset to defaults
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
-            Close
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+          <div className="border-border bg-muted/20 flex items-center justify-between border-t px-5 py-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirmReset(true)}
+              className="text-muted-foreground hover:text-foreground text-xs"
+            >
+              <RotateCcw className="mr-1.5 size-3.5" />
+              {t("reset")}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
+              {t("close")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={confirmReset}
+        onOpenChange={setConfirmReset}
+        title={t("resetDialogTitle")}
+        description={t("resetDialogDescription")}
+        confirmText={t("resetDialogConfirm")}
+        cancelText={t("resetDialogCancel")}
+        onConfirm={handleReset}
+      />
+    </>
   );
 }
 
 function UpdateCheckerRow() {
+  const t = useTranslations("Settings");
   // Local state only covers the manual check; download/install/relaunch go
-  // through the store's installUpdate (shared with the status-bar badge),
-  // which enforces the dirty-tab guard before relaunching.
+  // through the store so background download and this row share one guard.
   const [status, setStatus] = useState<"idle" | "checking" | "latest">("idle");
   const [checkError, setCheckError] = useState<string | null>(null);
   const updateAvailable = useStore((s) => s.updateAvailable);
@@ -240,6 +306,7 @@ function UpdateCheckerRow() {
   const updatePendingRestart = useStore((s) => s.updatePendingRestart);
   const updateError = useStore((s) => s.updateError);
   const checkForUpdates = useStore((s) => s.checkForUpdates);
+  const downloadUpdate = useStore((s) => s.downloadUpdate);
   const installUpdate = useStore((s) => s.installUpdate);
 
   const handleCheckUpdate = async () => {
@@ -250,57 +317,62 @@ function UpdateCheckerRow() {
       setStatus(available ? "idle" : "latest");
     } catch (err) {
       setStatus("idle");
-      setCheckError(err instanceof Error ? err.message : "Failed to check for updates");
+      setCheckError(err instanceof Error ? err.message : t("checkUpdateFailed"));
     }
   };
+
+  const formattedUpdateError = updateError
+    ? updateError === DIRTY_UPDATE_ERROR
+      ? t("updateDirtyError")
+      : t("updateFailed", { error: updateError })
+    : null;
 
   const busy = !!updateProgress;
   const statusText =
     status === "checking"
-      ? "Checking for new releases..."
-      : checkError
-        ? checkError
-        : updateError
-          ? updateError
-          : updateProgress
-            ? `Downloading update — ${formatBytes(updateProgress.received)}${
-                updateProgress.total ? ` / ${formatBytes(updateProgress.total)}` : ""
-              }`
-            : updatePendingRestart
-              ? `v${updateAvailable} downloaded — restart to install`
-              : updateAvailable
-                ? `Update available: v${updateAvailable}`
-                : status === "latest"
-                  ? "You're on the latest version"
-                  : "Check GitHub Releases for updates";
+      ? t("checkingUpdates")
+      : (checkError ??
+        formattedUpdateError ??
+        (updateProgress
+          ? updateProgress.total
+            ? t("downloadingUpdateWithTotal", {
+                received: formatBytes(updateProgress.received),
+                total: formatBytes(updateProgress.total),
+              })
+            : t("downloadingUpdate", { received: formatBytes(updateProgress.received) })
+          : updatePendingRestart && updateAvailable
+            ? t("restartToInstall", { version: updateAvailable })
+            : updateAvailable
+              ? t("updateAvailable", { version: updateAvailable })
+              : status === "latest"
+                ? t("upToDateStatus")
+                : t("checkGitHubHint")));
 
   return (
     <div className="flex flex-col gap-2 py-3">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="bg-muted/60 flex size-8 items-center justify-center rounded-lg">
+      <div className="flex min-w-0 items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="bg-muted/60 flex size-8 shrink-0 items-center justify-center rounded-lg">
             <Sparkles className="text-muted-foreground size-4" />
           </div>
-          <div>
-            <p className="text-sm font-medium">LightRead v{__APP_VERSION__}</p>
-            <p className="text-muted-foreground text-xs">{statusText}</p>
+          <div className="min-w-0">
+            <p className="text-sm font-medium">{t("appVersion", { version: __APP_VERSION__ })}</p>
+            <p className="text-muted-foreground truncate text-xs">{statusText}</p>
           </div>
         </div>
-        <div>
+        <div className="shrink-0">
           {updateAvailable && !busy ? (
-            <Button size="sm" onClick={() => void installUpdate()} className="gap-1.5">
-              {updatePendingRestart ? (
-                <>
-                  <RotateCcw className="size-3.5" />
-                  Restart to update
-                </>
-              ) : (
-                <>
-                  <Download className="size-3.5" />
-                  Update to v{updateAvailable}
-                </>
-              )}
-            </Button>
+            updatePendingRestart ? (
+              <Button size="sm" onClick={() => void installUpdate()} className="gap-1.5">
+                {t("restartToUpdate")}
+                <ArrowRight className="size-3.5" />
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => void downloadUpdate()} className="gap-1.5">
+                <Download className="size-3.5" />
+                {t("downloadTo", { version: updateAvailable })}
+              </Button>
+            )
           ) : (
             <Button
               variant="outline"
@@ -317,12 +389,12 @@ function UpdateCheckerRow() {
                 <RefreshCw className="size-3.5" />
               )}
               {status === "checking"
-                ? "Checking..."
+                ? t("checking")
                 : busy
-                  ? "Updating..."
+                  ? t("updating")
                   : status === "latest"
-                    ? "Up to date"
-                    : "Check updates"}
+                    ? t("upToDate")
+                    : t("checkUpdates")}
             </Button>
           )}
         </div>

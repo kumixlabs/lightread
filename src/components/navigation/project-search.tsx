@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollArea as BaseScrollArea } from "@base-ui/react/scroll-area";
 import { CaseSensitive, FileText, Search, X } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { Button } from "@kumix/ui/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@kumix/ui/ui/dialog";
@@ -11,6 +12,7 @@ import { basename } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
 export function ProjectSearch() {
+  const t = useTranslations("ProjectSearch");
   const open = useStore((s) => s.projectSearchOpen);
   const setOpen = useStore((s) => s.setProjectSearchOpen);
   const rootPath = useStore((s) => s.workspace.rootPath);
@@ -89,7 +91,7 @@ export function ProjectSearch() {
         showCloseButton={false}
         className="border-border gap-0 overflow-hidden rounded-xl p-0 sm:max-w-3xl"
       >
-        <DialogTitle className="sr-only">Project Search</DialogTitle>
+        <DialogTitle className="sr-only">{t("title")}</DialogTitle>
         <div className="border-border flex items-center gap-2 border-b px-4 py-3">
           <Search className="text-muted-foreground size-4" />
           <Input
@@ -97,7 +99,7 @@ export function ProjectSearch() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search in project..."
+            placeholder={t("placeholder")}
             className="h-9 flex-1 border-0 shadow-none focus-visible:ring-1"
           />
           <Button
@@ -105,7 +107,7 @@ export function ProjectSearch() {
             size="icon"
             className="size-8"
             onClick={() => setCaseSensitive((v) => !v)}
-            title="Match case"
+            title={t("matchCase")}
           >
             <CaseSensitive className={`size-4 ${caseSensitive ? "text-primary" : ""}`} />
           </Button>
@@ -114,7 +116,7 @@ export function ProjectSearch() {
             size="icon"
             className="size-8"
             onClick={() => setOpen(false)}
-            title="Close (Esc)"
+            title={t("close")}
           >
             <X className="size-4" />
           </Button>
@@ -123,10 +125,18 @@ export function ProjectSearch() {
         <div className="border-border text-muted-foreground flex items-center justify-between border-b px-4 py-2 text-xs">
           <span>
             {loading
-              ? "Searching..."
+              ? t("searching")
               : searched
-                ? `${results.length} result${results.length === 1 ? "" : "s"}${results.length >= 500 ? " (showing first 500)" : ""}`
-                : "Type to search"}
+                ? (() => {
+                    const countText =
+                      results.length === 1
+                        ? t("resultSingular", { count: results.length })
+                        : t("resultPlural", { count: results.length });
+                    return results.length >= 500
+                      ? t("showingFirst", { text: countText })
+                      : countText;
+                  })()
+                : t("typeToSearch")}
           </span>
         </div>
 
@@ -141,7 +151,7 @@ export function ProjectSearch() {
           >
             {grouped.size === 0 && !loading && searched ? (
               <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                <p className="text-muted-foreground text-sm">No results found</p>
+                <p className="text-muted-foreground text-sm">{t("noResults")}</p>
               </div>
             ) : (
               Array.from(grouped.entries()).map(([filePath, matches]) => (
@@ -152,7 +162,9 @@ export function ProjectSearch() {
                       {basename(filePath)}
                     </span>
                     <span className="text-muted-foreground/50 text-xs">
-                      {matches.length} match{matches.length === 1 ? "" : "es"}
+                      {matches.length === 1
+                        ? t("matchSingular", { count: matches.length })
+                        : t("matchPlural", { count: matches.length })}
                     </span>
                   </div>
                   {matches.map((match, idx) => (

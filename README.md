@@ -38,11 +38,12 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 
 - **Window state persistence** — remembers window size, position, and maximized state across sessions.
 - **OS configuration persistence** — settings, recents, and sessions sync directly to standard OS config folders (`lightread/config.json`).
-- **Auto-updater** — built-in update checker & installer in Settings backed by GitHub Releases and cryptographic signatures.
+- **Auto-updater** — silent background update check & download on launch with manual **Restart to update** confirmation (holding restart if tabs have unsaved changes), backed by GitHub Releases and cryptographic signatures.
+- **Multi-language & theme** — built-in English / Indonesia (`use-intl`) localization, pre-mount dark-mode sync (zero light flash), and root `ErrorBoundary`.
 - **Drag & drop** — drop files or folders directly into the window to open.
 - **Single-instance & associations** — "Open with LightRead" file associations (`.md`, `.txt`, `.log`).
 - **Status bar** — word/char count, line/column, encoding, file size.
-- **Settings reset** — one-click "Reset to defaults".
+- **Settings reset** — confirmed "Reset to defaults" restoring settings and window geometry.
 
 ## Download
 

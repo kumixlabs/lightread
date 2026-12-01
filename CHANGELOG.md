@@ -2,6 +2,22 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## 0.3.0 - 01-12-2026
+
+### Added
+
+- **Multi-language support (i18n)**: integrated `use-intl` with complete English (`messages/en.json`) and Indonesian (`messages/id.json`) catalogs, OS locale auto-detection, `<html lang>` sync, **General → Language** selector in Settings, and key/ICU parity checks (`src/lib/locale-parity.test.ts`).
+- **Pre-mount theme sync & root `ErrorBoundary`**: added synchronous `applyInitialTheme(STORAGE_KEY)` in `src/main.tsx` to eliminate dark-mode light flash on startup, plus a localized `ErrorBoundary` fallback with one-click reload (`src/components/providers/error-boundary.tsx`).
+- **Toast & Confirm Dialogs**: added `SoundProvider` + `ToastContainer` (`@kumix/ui/custom/toast`) in `App.tsx` and `ConfirmDialog` (`@kumix/ui/custom/confirm-dialog`) confirmation when resetting Settings to defaults.
+- **Toolbar restart prompt**: added a prominent **Restart to update →** button in `Toolbar` once a background update download finishes (`updatePendingRestart`).
+- **Manifest version-sync test**: added `src/lib/version-sync.test.ts` enforcing matching versions across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`.
+
+### Changed
+
+- **Background auto-download updater with manual restart**: removed the `Auto-update` switch from Settings; update checks and background downloads now run automatically on launch, while installation and relaunch happen only when the user manually clicks **Restart to update** (still respecting unsaved tabs).
+- **UI & theme polish**: upgraded `@kumix/ui` to `^0.8.0`, updated `public/logo.png` and `public/favicon.png` (sidebar uses `/logo.png`), aligned `--primary` blue theme tokens and `8px` scrollbars in `src/styles/globals.css`, switched the Toolbar Settings button to `variant="outline"`, added **General** (`Language`, `Appearance`) and right-arrow restart button in `SettingsDialog`, kept `SettingsDialog` mounted for smooth close/confirm animations, and set window `minHeight` to `580`.
+- **Validated settings & tooling alignment**: added `sanitizeSettings` deep-merge validation for persisted settings across both Zustand hydration and disk `config.json` startup sync, aligned `biome.jsonc` (`**/*.test.*` included) and `window_state.rs` default size constants, and updated `.github/CODEOWNERS`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, and `LightRead-PRD.md`.
+
 ## 0.2.8 - 01-12-2026
 
 ### Changed

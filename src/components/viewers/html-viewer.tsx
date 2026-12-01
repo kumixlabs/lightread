@@ -1,4 +1,5 @@
 import { Code2, Eye } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { CodeViewer } from "@/components/viewers/code-viewer";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,7 @@ interface HtmlViewerProps {
 }
 
 export function HtmlViewer({ content, tabId, draft, readOnly, onCursor }: HtmlViewerProps) {
+  const t = useTranslations("Viewer");
   const settings = useStore((s) => s.settings);
   // Preview/Source mode persists per tab (survives remounts on tab switch).
   const previewMode = useStore((s) =>
@@ -37,7 +39,7 @@ export function HtmlViewer({ content, tabId, draft, readOnly, onCursor }: HtmlVi
           )}
         >
           <Eye className="size-3.5" />
-          Preview
+          {t("preview")}
         </button>
         <button
           onClick={() => setMode("source")}
@@ -49,7 +51,7 @@ export function HtmlViewer({ content, tabId, draft, readOnly, onCursor }: HtmlVi
           )}
         >
           <Code2 className="size-3.5" />
-          Source
+          {t("source")}
         </button>
       </div>
       <div className="flex-1 overflow-hidden">

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, Code2, Table } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { TextEditor } from "@/components/viewers/text-editor";
 import { parseCsv } from "@/lib/csv";
@@ -15,6 +16,7 @@ interface CsvViewerProps {
 }
 
 export function CsvViewer({ content, tabId, draft, fontSize, readOnly, onCursor }: CsvViewerProps) {
+  const t = useTranslations("Viewer");
   const [mode, setMode] = useState<"table" | "source">("table");
   const effective = draft ?? content;
 
@@ -45,7 +47,7 @@ export function CsvViewer({ content, tabId, draft, fontSize, readOnly, onCursor 
             )}
           >
             <Table className="size-3.5" />
-            Table
+            {t("table")}
           </button>
           <button
             onClick={() => setMode("source")}
@@ -57,7 +59,7 @@ export function CsvViewer({ content, tabId, draft, fontSize, readOnly, onCursor 
             )}
           >
             <Code2 className="size-3.5" />
-            Source
+            {t("source")}
           </button>
         </div>
       )}
@@ -98,7 +100,7 @@ export function CsvViewer({ content, tabId, draft, fontSize, readOnly, onCursor 
               className="border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground mx-auto mt-4 flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs transition-colors"
             >
               <ChevronDown className="size-3.5" />
-              Show more rows ({(body.length - rowLimit).toLocaleString()} remaining)
+              {t("showMoreRows", { count: (body.length - rowLimit).toLocaleString() })}
             </button>
           )}
         </div>

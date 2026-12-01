@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Eye, Pencil } from "lucide-react";
 import type { Highlighter } from "shiki";
+import { useTranslations } from "use-intl";
 
 import { Button } from "@kumix/ui/motion/button";
 import { CopyButton } from "@kumix/ui/motion/copy-button";
@@ -42,6 +43,7 @@ export function CodeViewer({
   readOnly,
   onCursor,
 }: CodeViewerProps) {
+  const t = useTranslations("Viewer");
   const [highlighter, setHighlighter] = useState<Highlighter | null>(null);
   const isDark = useIsDark();
   const [themeReady, setThemeReady] = useState(true);
@@ -160,7 +162,7 @@ export function CodeViewer({
     return (
       <div className="text-muted-foreground flex h-full items-center justify-center gap-2 text-sm">
         <div className="border-muted-foreground size-4 animate-spin rounded-full border-2 border-t-transparent" />
-        Loading...
+        {t("loading")}
       </div>
     );
   }
@@ -176,7 +178,7 @@ export function CodeViewer({
           className="bg-background/90 text-muted-foreground hover:text-foreground absolute top-3 right-3 z-10 h-7 rounded-md px-2.5 shadow-sm backdrop-blur"
         >
           <Eye className="size-3.5" />
-          View
+          {t("view")}
         </Button>
         <TextEditor tabId={tabId} content={editContent} onCursor={onCursor} readOnly={readOnly} />
       </div>
@@ -195,7 +197,7 @@ export function CodeViewer({
             className="bg-background/90 text-muted-foreground hover:text-foreground h-7 rounded-md px-2.5 shadow-sm backdrop-blur"
           >
             <Pencil className="size-3.5" />
-            Edit
+            {t("edit")}
           </Button>
         )}
         <CopyButton

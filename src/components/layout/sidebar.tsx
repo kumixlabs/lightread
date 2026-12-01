@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { ScrollArea as BaseScrollArea } from "@base-ui/react/scroll-area";
 import { ChevronsDownUp, FolderOpen, FolderX, Search, X } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/motion/tooltip";
 import { Badge } from "@kumix/ui/reui/badge";
@@ -14,6 +15,8 @@ import { useStore } from "@/stores/app-store";
 const lr = () => window.__lightread;
 
 export function Sidebar() {
+  const t = useTranslations("Sidebar");
+  const appT = useTranslations("App");
   const rootPath = useStore((s) => s.workspace.rootPath);
   const fileSearch = useStore((s) => s.fileSearch);
   const setFileSearch = useStore((s) => s.setFileSearch);
@@ -26,8 +29,8 @@ export function Sidebar() {
     <div className="bg-sidebar text-sidebar-foreground flex h-full flex-col">
       <div className="border-sidebar-border flex h-11 shrink-0 items-center gap-2 border-b px-2.5">
         <img
-          src="/favicon.png"
-          alt="LightRead"
+          src="/logo.png"
+          alt={appT("name")}
           className="size-6 shrink-0 select-none"
           draggable={false}
         />
@@ -54,7 +57,7 @@ export function Sidebar() {
                   setFileSearch("");
                 }
               }}
-              placeholder="Search files..."
+              placeholder={t("searchPlaceholder")}
               className={cn(
                 "border-sidebar-border bg-background/50 h-8 pl-8 text-xs",
                 fileSearch ? "pr-7" : "pr-2",
@@ -67,7 +70,7 @@ export function Sidebar() {
                   setFileSearch("");
                   searchInputRef.current?.focus();
                 }}
-                aria-label="Clear search"
+                aria-label={t("clearSearch")}
                 className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded transition-colors"
               >
                 <X className="size-3.5" />
@@ -80,12 +83,13 @@ export function Sidebar() {
                 variant="ghost"
                 size="icon"
                 className="text-sidebar-foreground/70 hover:text-sidebar-foreground size-7 shrink-0"
+                aria-label={t("collapseAll")}
                 onClick={collapseAll}
               >
                 <ChevronsDownUp className="size-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">Collapse All</TooltipContent>
+            <TooltipContent side="bottom">{t("collapseAll")}</TooltipContent>
           </Tooltip>
         </div>
       )}
@@ -110,12 +114,12 @@ export function Sidebar() {
             <FolderX className="text-muted-foreground/60 size-8" />
           </div>
           <div>
-            <p className="text-sm font-medium">No folder open</p>
-            <p className="text-muted-foreground mt-0.5 text-xs">Open a folder to browse files</p>
+            <p className="text-sm font-medium">{t("noFolder")}</p>
+            <p className="text-muted-foreground mt-0.5 text-xs">{t("noFolderHint")}</p>
           </div>
           <Button variant="outline" size="sm" className="mt-1" onClick={() => lr()?.openFolder()}>
             <FolderOpen className="size-4" />
-            Open Folder
+            {t("openFolder")}
           </Button>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
+import { useTranslations } from "use-intl";
 
 import { EASE_DRAWER } from "@kumix/ui/lib/ease";
 import { Button } from "@kumix/ui/ui/button";
@@ -27,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
 function UnsavedChangesDialog() {
+  const t = useTranslations("UnsavedDialog");
   const pendingClose = useStore((s) => s.pendingClose);
   const resolvePendingClose = useStore((s) => s.resolvePendingClose);
   const tabs = useStore((s) => s.tabs);
@@ -38,21 +40,21 @@ function UnsavedChangesDialog() {
   return (
     <Dialog open onOpenChange={(o) => !o && resolvePendingClose("cancel")}>
       <DialogContent showCloseButton={false} className="border-border max-w-sm rounded-xl p-0">
-        <DialogTitle className="px-5 pt-5 text-base font-semibold">Unsaved changes</DialogTitle>
+        <DialogTitle className="px-5 pt-5 text-base font-semibold">{t("title")}</DialogTitle>
         <DialogDescription className="text-muted-foreground px-5 pt-1.5 pb-2 text-sm">
           {names.length === 1
-            ? `Save changes to ${names[0]} before closing?`
-            : `Save changes to ${names.length} files before closing?`}
+            ? t("singleDescription", { name: names[0] })
+            : t("multiDescription", { count: names.length })}
         </DialogDescription>
         <DialogFooter className="border-border flex-row gap-2 border-t px-5 py-4">
           <Button variant="outline" size="sm" onClick={() => resolvePendingClose("cancel")}>
-            Cancel
+            {t("cancel")}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => resolvePendingClose("discard")}>
-            Don't save
+            {t("discard")}
           </Button>
           <Button size="sm" onClick={() => resolvePendingClose("save")}>
-            Save
+            {t("save")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -188,14 +190,13 @@ export function AppShell() {
   const updateSettings = useStore((s) => s.updateSettings);
   const quickOpenOpen = useStore((s) => s.quickOpenOpen);
   const recentOpen = useStore((s) => s.recentOpen);
-  const settingsOpen = useStore((s) => s.settingsOpen);
   const projectSearchOpen = useStore((s) => s.projectSearchOpen);
 
   return (
     <>
       {quickOpenOpen && <QuickOpen />}
       {recentOpen && <RecentDialog />}
-      {settingsOpen && <SettingsDialog />}
+      <SettingsDialog />
       {projectSearchOpen && <ProjectSearch />}
       <UnsavedChangesDialog />
       <SidebarPane

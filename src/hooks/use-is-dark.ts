@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 
 /** Reactive dark-mode detector (tracks `<html class="dark">`). */
 export function useIsDark(): boolean {
-  const [isDark, setIsDark] = useState(false);
+  const [isDark, setIsDark] = useState(
+    () => typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
+  );
   useEffect(() => {
     const check = () => setIsDark(document.documentElement.classList.contains("dark"));
     check();

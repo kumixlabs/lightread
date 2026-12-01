@@ -1,5 +1,6 @@
 import { Component, type ReactNode, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CircleAlert, RefreshCw } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { Button } from "@kumix/ui/ui/button";
 import { Skeleton } from "@kumix/ui/ui/skeleton";
@@ -15,6 +16,20 @@ import { UnsupportedViewer } from "@/components/viewers/unsupported-viewer";
 import { toPosix, useStore } from "@/stores/app-store";
 import type { Tab } from "@/types";
 
+function ViewerErrorFallback({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const t = useTranslations("Viewer");
+  return (
+    <div className="bg-background flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+      <CircleAlert className="text-destructive size-8" />
+      <p className="text-sm font-medium">{t("renderFailed")}</p>
+      <p className="text-muted-foreground max-w-md text-xs">{String(error)}</p>
+      <Button size="sm" variant="outline" onClick={onRetry}>
+        {t("tryAgain")}
+      </Button>
+    </div>
+  );
+}
+
 /** A render crash in one viewer must not white-screen the whole app. */
 class ViewerErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -26,14 +41,10 @@ class ViewerErrorBoundary extends Component<{ children: ReactNode }, { error: Er
   render() {
     if (this.state.error) {
       return (
-        <div className="bg-background flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-          <CircleAlert className="text-destructive size-8" />
-          <p className="text-sm font-medium">This file failed to render</p>
-          <p className="text-muted-foreground max-w-md text-xs">{String(this.state.error)}</p>
-          <Button size="sm" variant="outline" onClick={() => this.setState({ error: null })}>
-            Try again
-          </Button>
-        </div>
+        <ViewerErrorFallback
+          error={this.state.error}
+          onRetry={() => this.setState({ error: null })}
+        />
       );
     }
     return this.props.children;
@@ -41,6 +52,7 @@ class ViewerErrorBoundary extends Component<{ children: ReactNode }, { error: Er
 }
 
 export function ViewerRouter() {
+  const t = useTranslations("Viewer");
   const activeTabId = useStore((s) => s.activeTabId);
   const tabs = useStore((s) => s.tabs);
   const fileLoading = useStore((s) => s.fileLoading);
@@ -134,7 +146,7 @@ export function ViewerRouter() {
     return (
       <div className="bg-background flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <AlertTriangle className="text-destructive size-8" />
-        <p className="text-sm font-medium">Could not open file</p>
+        <p className="text-sm font-medium">{t("openFailed")}</p>
         <p className="text-muted-foreground max-w-md text-xs">{fileError}</p>
       </div>
     );
@@ -237,7 +249,7 @@ export function ViewerRouter() {
         <div className="flex items-center justify-between gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-[13px] text-red-700 dark:text-red-400">
           <span className="flex items-center gap-2">
             <AlertTriangle className="size-3.5" />
-            This file was deleted or moved on disk.
+            {t("deletedBanner")}
           </span>
           <div className="flex items-center gap-1">
             <Button
@@ -246,7 +258,7 @@ export function ViewerRouter() {
               className="h-6 px-2 text-xs"
               onClick={() => closeTab(activeTab.id)}
             >
-              Close tab
+              {t("closeTab")}
             </Button>
             <Button
               size="sm"
@@ -254,7 +266,7 @@ export function ViewerRouter() {
               className="h-6 px-2 text-xs opacity-60"
               onClick={() => clearMissing(file.path)}
             >
-              Keep
+              {t("keep")}
             </Button>
           </div>
         </div>
@@ -264,8 +276,8 @@ export function ViewerRouter() {
           <span className="flex items-center gap-2">
             <AlertTriangle className="size-3.5" />
             {activeTab.draft !== undefined && activeTab.draft !== file.content
-              ? "This file changed on disk. Your unsaved edits are kept."
-              : "This file changed on disk."}
+              ? t("changedDirtyBanner")
+              : t("changedBanner")}
           </span>
           <div className="flex items-center gap-1">
             <Button
@@ -275,7 +287,7 @@ export function ViewerRouter() {
               onClick={() => reloadFile(activeTab.id)}
             >
               <RefreshCw className="size-3" />
-              Reload from disk
+              {t("reloadFromDisk")}
             </Button>
             <Button
               size="sm"
@@ -283,7 +295,7 @@ export function ViewerRouter() {
               className="h-6 px-2 text-xs opacity-60"
               onClick={() => clearFileChanged(file.path)}
             >
-              Keep mine
+              {t("keepMine")}
             </Button>
           </div>
         </div>
@@ -291,7 +303,7 @@ export function ViewerRouter() {
       {file.truncated && (
         <div className="flex items-center gap-2 border-b border-blue-500/30 bg-blue-500/10 px-4 py-2 text-[13px] text-blue-700 dark:text-blue-400">
           <AlertTriangle className="size-3.5" />
-          Large file — showing first 10 MB only. Read-only.
+          {t("truncatedBanner")}
         </div>
       )}
       <div className="min-h-0 flex-1">

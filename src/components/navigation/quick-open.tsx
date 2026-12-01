@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { Dialog, DialogContent } from "@kumix/ui/ui/dialog";
 import { Input } from "@kumix/ui/ui/input";
@@ -41,6 +42,7 @@ function fuzzyScore(query: string, target: string): number {
 }
 
 export function QuickOpen() {
+  const t = useTranslations("QuickOpen");
   const open = useStore((s) => s.quickOpenOpen);
   const setOpen = useStore((s) => s.setQuickOpenOpen);
   const tree = useStore((s) => s.workspace.tree);
@@ -149,14 +151,14 @@ export function QuickOpen() {
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={rootPath ? "Search files by name..." : "Recent files..."}
+            placeholder={rootPath ? t("searchPlaceholder") : t("recentPlaceholder")}
             className="h-6 border-0 px-0 text-base shadow-none focus-visible:ring-0"
           />
         </div>
         <div className="max-h-100 overflow-y-auto p-1.5">
           {filtered.length === 0 && (
             <div className="text-muted-foreground px-4 py-8 text-center text-sm">
-              No matching files
+              {t("noMatches")}
             </div>
           )}
           {filtered.map((item, idx) => (

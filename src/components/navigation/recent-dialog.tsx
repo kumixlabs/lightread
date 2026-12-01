@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Folder, Search, X } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { Dialog, DialogContent } from "@kumix/ui/ui/dialog";
 import { Input } from "@kumix/ui/ui/input";
@@ -25,6 +26,7 @@ function fuzzyScore(query: string, target: string): number {
 }
 
 export function RecentDialog() {
+  const t = useTranslations("RecentDialog");
   const open = useStore((s) => s.recentOpen);
   const setOpen = useStore((s) => s.setRecentOpen);
   const recents = useStore((s) => s.recents);
@@ -136,7 +138,7 @@ export function RecentDialog() {
         </button>
         <button
           type="button"
-          title="Remove from recents"
+          title={t("removeFromRecents")}
           onClick={(e) => handleRemove(e, item.path)}
           className="text-muted-foreground hover:bg-background/80 hover:text-foreground rounded p-1 opacity-0 transition-opacity group-hover:opacity-100"
         >
@@ -156,14 +158,14 @@ export function RecentDialog() {
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search recent projects and files... (Ctrl+R)"
+            placeholder={t("placeholder")}
             className="h-6 border-0 px-0 text-base shadow-none focus-visible:ring-0"
           />
         </div>
         <div className="max-h-120 overflow-y-auto p-2">
           {allItems.length === 0 ? (
             <div className="text-muted-foreground px-4 py-8 text-center text-sm">
-              No matching recent projects or files
+              {t("noMatches")}
             </div>
           ) : (
             <>
@@ -171,7 +173,7 @@ export function RecentDialog() {
                 <div className="space-y-0.5">
                   <div className="text-muted-foreground flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium tracking-wider uppercase">
                     <Folder className="size-3" />
-                    <span>Projects & Folders</span>
+                    <span>{t("projectsAndFolders")}</span>
                   </div>
                   {dirs.map((item, idx) => renderItem(item, idx))}
                 </div>
@@ -185,7 +187,7 @@ export function RecentDialog() {
                 <div className="space-y-0.5">
                   <div className="text-muted-foreground flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium tracking-wider uppercase">
                     <FileText className="size-3" />
-                    <span>Files</span>
+                    <span>{t("files")}</span>
                   </div>
                   {files.map((item, idx) => renderItem(item, dirs.length + idx))}
                 </div>

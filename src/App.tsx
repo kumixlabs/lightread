@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileUp, FolderDown } from "lucide-react";
+import { useTranslations } from "use-intl";
 
+import { ToastContainer } from "@kumix/ui/custom/toast";
+import { SoundProvider } from "@kumix/ui/lib/sound";
 import { TooltipProvider } from "@kumix/ui/motion/tooltip";
 import { AppShell } from "@/components/layout/app-shell";
 import { useFileWatcher } from "@/hooks/use-file-watcher";
@@ -16,13 +19,14 @@ import {
   pickFolder,
   readAppConfig,
 } from "@/lib/tauri-api";
-import { toPosix, useStore } from "@/stores/app-store";
+import { sanitizeSettings, toPosix, useStore } from "@/stores/app-store";
 
 export default function App() {
   useTheme();
   useKeyboardShortcuts();
   useFileWatcher();
 
+  const t = useTranslations("App");
   const [isDragOver, setIsDragOver] = useState(false);
   const openFile = useStore((s) => s.openFile);
   const openFolder = useStore((s) => s.openFolder);
@@ -72,7 +76,7 @@ export default function App() {
                 }
                 return {
                   recents: mergedRecents.sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)),
-                  settings: { ...current.settings, ...(diskState.settings ?? {}) },
+                  settings: sanitizeSettings(diskState.settings, current.settings),
                   sessionRootPath:
                     current.sessionRootPath ??
                     (typeof diskState.sessionRootPath === "string"
@@ -99,21 +103,14 @@ export default function App() {
           console.warn("[lightread] failed to sync disk config on startup:", e);
         }
 
-        // Silent update check once per launch after disk settings sync so
-        // `settings.autoUpdate` reflects config.json before auto-downloading.
+        // Silent update check once per launch; auto-downloads in the background and waits
+        // for a manual user click on "Restart to update" before installing.
         if (!cancelled) {
-          void (async () => {
-            const available = await useStore
-              .getState()
-              .checkForUpdates()
-              .catch(() => false);
-            if (available && !cancelled && useStore.getState().settings.autoUpdate) {
-              void useStore
-                .getState()
-                .installUpdate()
-                .catch(() => {});
-            }
-          })();
+          void useStore
+            .getState()
+            .checkForUpdates()
+            .then((available) => (available ? useStore.getState().downloadUpdate() : undefined))
+            .catch(() => {});
         }
       }
 
@@ -259,24 +256,25 @@ export default function App() {
   }, [openFile, openFolder]);
 
   return (
-    <TooltipProvider delay={300}>
-      <div className="relative h-full w-full overflow-hidden">
-        <AppShell />
-        {isDragOver && (
-          <div className="fade-in-0 animate-in border-primary bg-background/85 pointer-events-none absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 border-2 border-dashed backdrop-blur-sm duration-150">
-            <div className="text-primary flex items-center gap-3">
-              <FolderDown className="size-10 stroke-[1.5]" />
-              <FileUp className="size-10 stroke-[1.5]" />
+    <SoundProvider>
+      <TooltipProvider delay={300}>
+        <div className="relative h-full w-full overflow-hidden">
+          <AppShell />
+          {isDragOver && (
+            <div className="fade-in-0 animate-in border-primary bg-background/85 pointer-events-none absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 border-2 border-dashed backdrop-blur-sm duration-150">
+              <div className="text-primary flex items-center gap-3">
+                <FolderDown className="size-10 stroke-[1.5]" />
+                <FileUp className="size-10 stroke-[1.5]" />
+              </div>
+              <div className="text-center">
+                <p className="text-foreground text-base font-semibold">{t("dropHere")}</p>
+                <p className="text-muted-foreground text-xs">{t("dropHint")}</p>
+              </div>
             </div>
-            <div className="text-center">
-              <p className="text-foreground text-base font-semibold">Drop files or folder here</p>
-              <p className="text-muted-foreground text-xs">
-                Folders will open in explorer, files in new tabs
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-    </TooltipProvider>
+          )}
+        </div>
+        <ToastContainer />
+      </TooltipProvider>
+    </SoundProvider>
   );
 }

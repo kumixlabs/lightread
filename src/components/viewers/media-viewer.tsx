@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { CircleAlert, ExternalLink, FileAudio, FileVideo } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { VIDEO_EXTENSIONS } from "@/lib/file-types/registry";
 import { openInDefaultApp } from "@/lib/tauri-api";
@@ -12,6 +13,7 @@ interface MediaViewerProps {
 }
 
 export function MediaViewer({ file }: MediaViewerProps) {
+  const t = useTranslations("Viewer");
   const src = useMemo(() => convertFileSrc(file.path), [file.path]);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,7 +33,7 @@ export function MediaViewer({ file }: MediaViewerProps) {
           <div className="flex flex-col items-center gap-3 text-center">
             <CircleAlert className="text-muted-foreground size-8" />
             <div>
-              <p className="text-sm font-medium">Cannot play this file</p>
+              <p className="text-sm font-medium">{t("cannotPlay")}</p>
               <p className="text-muted-foreground mt-1 max-w-sm text-xs">{error}</p>
             </div>
             <button
@@ -39,7 +41,7 @@ export function MediaViewer({ file }: MediaViewerProps) {
               className="border-border bg-background hover:bg-accent inline-flex h-8 items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors"
             >
               <ExternalLink className="size-3.5" />
-              Open with default app
+              {t("openDefaultApp")}
             </button>
           </div>
         ) : isVideo ? (
@@ -53,8 +55,8 @@ export function MediaViewer({ file }: MediaViewerProps) {
               const code = e.currentTarget.error?.code;
               setError(
                 code === 4
-                  ? `Source not supported or failed to load (code 4). Usually: codec missing (MKV/AVI/WMV on this OS) or the file could not be read.`
-                  : `Failed to load or decode this file (code ${code ?? "?"}).`,
+                  ? t("mediaUnsupportedCode4")
+                  : t("mediaDecodeFailed", { code: String(code ?? "?") }),
               );
             }}
             className="max-h-full max-w-full"
@@ -71,8 +73,8 @@ export function MediaViewer({ file }: MediaViewerProps) {
                 const code = e.currentTarget.error?.code;
                 setError(
                   code === 4
-                    ? "Source not supported or failed to load (code 4). Usually: codec missing or the file could not be read."
-                    : `Failed to load or decode this file (code ${code ?? "?"}).`,
+                    ? t("mediaUnsupportedCode4")
+                    : t("mediaDecodeFailed", { code: String(code ?? "?") }),
                 );
               }}
               className="w-full"

@@ -13,6 +13,7 @@ import {
   SquareX,
   X,
 } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import {
   ContextMenu,
@@ -49,6 +50,7 @@ function getFileIcon(file: LoadedFile): LucideIcon {
 }
 
 export function TabBar() {
+  const t = useTranslations("TabBar");
   const tabs = useStore((s) => s.tabs);
   const activeTabId = useStore((s) => s.activeTabId);
   const setActiveTab = useStore((s) => s.setActiveTab);
@@ -96,7 +98,7 @@ export function TabBar() {
   return (
     <div
       role="tablist"
-      aria-label="Open files"
+      aria-label={t("openFilesAria")}
       className="border-border bg-muted/40 flex h-9 shrink-0 items-stretch border-b"
     >
       <div ref={scrollAreaRef} className="min-w-0 flex-1">
@@ -163,7 +165,7 @@ export function TabBar() {
                       {isDirty && (
                         <span
                           className="bg-primary ml-1 inline-block size-1.5 shrink-0 rounded-full"
-                          aria-label="Unsaved changes"
+                          aria-label={t("unsavedChanges")}
                         />
                       )}
                       <button
@@ -177,7 +179,7 @@ export function TabBar() {
                             ? "hover:bg-accent opacity-60 hover:opacity-100"
                             : "hover:bg-accent opacity-0 group-hover:opacity-60 group-hover:hover:opacity-100",
                         )}
-                        aria-label="Close tab"
+                        aria-label={t("closeTab")}
                       >
                         <X className="size-3" />
                       </button>
@@ -186,15 +188,15 @@ export function TabBar() {
                   <ContextMenuContent>
                     <ContextMenuItem onSelect={() => closeTab(tab.id)}>
                       <X aria-hidden="true" className="size-4" />
-                      Close
+                      {t("close")}
                     </ContextMenuItem>
                     <ContextMenuItem onSelect={() => closeOtherTabs(tab.id)}>
                       <SquareX aria-hidden="true" className="size-4" />
-                      Close Others
+                      {t("closeOthers")}
                     </ContextMenuItem>
                     <ContextMenuItem onSelect={() => closeAllTabs()}>
                       <Layers aria-hidden="true" className="size-4" />
-                      Close All
+                      {t("closeAll")}
                     </ContextMenuItem>
                   </ContextMenuContent>
                 </ContextMenu>
@@ -210,12 +212,12 @@ export function TabBar() {
             type="button"
             onClick={() => window.__lightread?.openFile()}
             className="text-muted-foreground hover:bg-background hover:text-foreground flex w-8 shrink-0 items-center justify-center transition-colors"
-            aria-label="Open file (Ctrl+O)"
+            aria-label={t("openFileTooltip")}
           >
             <Plus className="size-4" />
           </button>
         </TooltipTrigger>
-        <TooltipContent>Open File (Ctrl+O)</TooltipContent>
+        <TooltipContent>{t("openFileTooltip")}</TooltipContent>
       </Tooltip>
     </div>
   );

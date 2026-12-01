@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CaseSensitive, ChevronDown, ChevronUp, Replace, ReplaceAll, X } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import { Button } from "@kumix/ui/ui/button";
 import { Input } from "@kumix/ui/ui/input";
@@ -7,6 +8,7 @@ import { cn, findMatches, replaceAllMatches } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
 export function FindBar() {
+  const t = useTranslations("FindBar");
   const findOpen = useStore((s) => s.findOpen);
   const setFindOpen = useStore((s) => s.setFindOpen);
   const findQuery = useStore((s) => s.findQuery);
@@ -141,7 +143,7 @@ export function FindBar() {
             value={findQuery}
             onChange={(e) => setFindQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Find"
+            placeholder={t("findPlaceholder")}
             className={cn(
               "border-border bg-muted/50 h-8 w-52 rounded-md border pr-8 text-sm shadow-none focus-visible:ring-1",
               findQuery &&
@@ -154,7 +156,7 @@ export function FindBar() {
             size="icon"
             className="absolute right-0 size-7"
             onClick={() => setCaseSensitive(!caseSensitive)}
-            title="Match case"
+            title={t("matchCase")}
           >
             <CaseSensitive className={cn("size-4", caseSensitive && "text-primary")} />
           </Button>
@@ -167,11 +169,11 @@ export function FindBar() {
           )}
         >
           {matches.length > 0
-            ? `${currentIndex + 1} of ${matches.length}`
+            ? t("countOf", { current: currentIndex + 1, total: matches.length })
             : findQuery
               ? tooBig
-                ? "File too large"
-                : "No results"
+                ? t("fileTooLarge")
+                : t("noResults")
               : ""}
         </span>
 
@@ -181,7 +183,7 @@ export function FindBar() {
           className="size-7"
           onClick={handlePrev}
           disabled={matches.length === 0}
-          title="Previous match (Shift+Enter)"
+          title={t("prevMatch")}
         >
           <ChevronUp className="size-4" />
         </Button>
@@ -191,7 +193,7 @@ export function FindBar() {
           className="size-7"
           onClick={handleNext}
           disabled={matches.length === 0}
-          title="Next match (Enter)"
+          title={t("nextMatch")}
         >
           <ChevronDown className="size-4" />
         </Button>
@@ -200,7 +202,7 @@ export function FindBar() {
           size="icon"
           className="size-7"
           onClick={handleClose}
-          title="Close (Esc)"
+          title={t("close")}
         >
           <X className="size-4" />
         </Button>
@@ -212,7 +214,7 @@ export function FindBar() {
             value={replacement}
             onChange={(e) => setReplacement(e.target.value)}
             onKeyDown={handleReplaceKeyDown}
-            placeholder={canReplace ? "Replace with" : "Read-only file"}
+            placeholder={canReplace ? t("replacePlaceholder") : t("readOnlyFile")}
             disabled={!canReplace}
             className="border-border bg-muted/50 h-8 w-52 rounded-md border text-sm shadow-none focus-visible:ring-1"
           />
@@ -222,7 +224,7 @@ export function FindBar() {
             className="size-7"
             onClick={replaceCurrent}
             disabled={!canReplace || matches.length === 0}
-            title="Replace"
+            title={t("replace")}
           >
             <Replace className="size-4" />
           </Button>
@@ -232,7 +234,7 @@ export function FindBar() {
             className="size-7"
             onClick={replaceAll}
             disabled={!canReplace || matches.length === 0}
-            title="Replace all"
+            title={t("replaceAll")}
           >
             <ReplaceAll className="size-4" />
           </Button>

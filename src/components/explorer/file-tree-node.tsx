@@ -22,6 +22,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useTranslations } from "use-intl";
 
 import { EASE_OUT, SPRING_SWAP } from "@kumix/ui/lib/ease";
 import {
@@ -238,6 +239,7 @@ interface FileTreeNodeProps {
 const BRANCH_DRAW = { duration: 0.3, ease: EASE_OUT } as const;
 
 export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
+  const t = useTranslations("Tree");
   const reduce = useReducedMotion() ?? false;
   // Row: quick fade only (no slide/stagger). Expand/collapse smoothness comes
   // from the accordion height animation on the children container — rows mount
@@ -347,28 +349,28 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
   const paddingLeft = depth * 14 + 6;
 
   const menu = (
-    <ContextMenuContent ariaLabel={`${node.name} actions`}>
+    <ContextMenuContent ariaLabel={t("actionsAria", { name: node.name })}>
       <ContextMenuLabel>{node.name}</ContextMenuLabel>
       {node.isDir && (
         <>
           <ContextMenuItem onSelect={() => beginCreate(node.path, "file")}>
             <FilePlus2 aria-hidden="true" className="size-4" />
-            New File
+            {t("newFile")}
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => beginCreate(node.path, "dir")}>
             <FolderPlus aria-hidden="true" className="size-4" />
-            New Folder
+            {t("newFolder")}
           </ContextMenuItem>
         </>
       )}
       <ContextMenuItem onSelect={() => beginRename(node.path)}>
         <Pencil aria-hidden="true" className="size-4" />
-        Rename
+        {t("rename")}
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem tone="destructive" onSelect={() => deleteNode(node.path)}>
         <Trash2 aria-hidden="true" className="size-4" />
-        Move to trash
+        {t("moveToTrash")}
       </ContextMenuItem>
     </ContextMenuContent>
   );
@@ -448,7 +450,9 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
                   node.path.replace(/\\/g, "/").replace(/\/$/, "") && (
                   <NameInput
                     depth={depth + 1}
-                    placeholder={creating.type === "file" ? "file name" : "folder name"}
+                    placeholder={
+                      creating.type === "file" ? t("filePlaceholder") : t("folderPlaceholder")
+                    }
                     onCommit={(n) => commitCreate(n)}
                     onCancel={cancelFsEdit}
                   />
@@ -465,7 +469,7 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
                   className="text-muted-foreground/60 py-1 text-xs"
                   style={{ paddingLeft: paddingLeft + 20 }}
                 >
-                  Loading...
+                  {t("loading")}
                 </div>
               )}
               {!loadingChildren && lazyChildren && lazyChildren.length === 0 && (
@@ -473,7 +477,7 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
                   className="text-muted-foreground/40 py-1 text-xs"
                   style={{ paddingLeft: paddingLeft + 20 }}
                 >
-                  Empty
+                  {t("empty")}
                 </div>
               )}
             </motion.div>
