@@ -98,7 +98,14 @@ fn search_dir(
             if metadata.len() > 5 * 1024 * 1024 {
                 continue;
             }
-            search_file(&path, query, query_lower, case_sensitive, results, max_results);
+            search_file(
+                &path,
+                query,
+                query_lower,
+                case_sensitive,
+                results,
+                max_results,
+            );
         }
     }
 }
@@ -189,7 +196,15 @@ mod tests {
 
         let mut results = Vec::new();
         let mut seen = HashSet::new();
-        search_dir(&dir.0, "needle", "needle", false, &mut results, 50, &mut seen);
+        search_dir(
+            &dir.0,
+            "needle",
+            "needle",
+            false,
+            &mut results,
+            50,
+            &mut seen,
+        );
         assert_eq!(results.len(), 2);
         let paths: Vec<_> = results.iter().map(|m| m.path.clone()).collect();
         assert!(paths.iter().any(|p| p.ends_with(".env")));
@@ -197,7 +212,15 @@ mod tests {
 
         let mut cs_results = Vec::new();
         let mut cs_seen = HashSet::new();
-        search_dir(&dir.0, "needle", "", true, &mut cs_results, 50, &mut cs_seen);
+        search_dir(
+            &dir.0,
+            "needle",
+            "",
+            true,
+            &mut cs_results,
+            50,
+            &mut cs_seen,
+        );
         assert!(cs_results.is_empty());
     }
 

@@ -7,8 +7,10 @@
 - `bun run lint:fix` — auto-fix linting issues (`biome check --write --unsafe`)
 - `bun run format` — format files (`biome format --write`)
 - `bun run build` — frontend production build (`tsc -b && vite build`)
-- `cargo test` — run Rust backend unit tests (run in `src-tauri/`)
-- `cargo check` — Rust backend typecheck (run in `src-tauri/`)
+- `cargo check --locked` — Rust backend typecheck (run in `src-tauri/`)
+- `cargo fmt --check` — Rust format check, rustfmt default style (run in `src-tauri/`)
+- `cargo clippy --locked --all-targets -- -D warnings` — Rust strict linter check (run in `src-tauri/`)
+- `cargo test --locked` — run Rust backend unit tests (run in `src-tauri/`)
 - `bun tauri dev` — full desktop app dev launch
 - `bun tauri build` — production desktop app build
 
@@ -19,11 +21,11 @@
 - **Theme, ErrorBoundary & Toast**:
   - `applyInitialTheme(STORAGE_KEY)` (`src/hooks/use-theme.ts`) runs synchronously in `src/main.tsx` before React mounts to prevent white-flash in dark mode.
   - `ErrorBoundary` (`src/components/providers/error-boundary.tsx`) wraps `<App />` inside `I18nProvider` so unexpected UI crashes show a localized recovery screen with reload.
-  - Uses `@kumix/ui/custom/toast` (`ToastContainer`, `toastSuccess`) and `@kumix/ui/custom/confirm-dialog` (`ConfirmDialog`) for confirmations and notifications.
+  - Uses `@kumix/ui/custom/toast` (`ToastContainer`, `toastSuccess`, `toastError`) and `@kumix/ui/custom/confirm-dialog` (`ConfirmDialog`) for confirmations and notifications.
 - **Internationalization (i18n)**:
   - Uses `use-intl` via `I18nProvider` (`src/components/providers/i18n.tsx`) with message catalogs in `messages/en.json` and `messages/id.json`.
   - Active `locale` (`"en" | "id"`) is auto-detected from `navigator.language` on first launch, persisted in `settings`, and keeps `<html lang>` in sync.
-  - Keep locale parity: every key and ICU placeholder added to `messages/en.json` must exist in `messages/id.json` (enforced by `src/lib/locale-parity.test.ts`).
+  - Keep locale parity and valid keys: every key and ICU placeholder added to `messages/en.json` must exist in `messages/id.json` (`src/lib/locale-parity.test.ts`), and literal `useTranslations` keys used in `src/` must exist in `messages/en.json` (`src/lib/i18n-usage.test.ts`).
 - **State Management**:
   - Zustand store at `src/stores/app-store.ts` persisted under `STORAGE_KEY = "lightread-store"`.
   - Use validated deep `merge` (`sanitizeSettings`) for `settings` so newly added keys keep defaults and unknown persisted values (`theme`/`locale`/`codeTheme`) safely fall back.

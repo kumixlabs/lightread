@@ -22,7 +22,11 @@ pub fn start_file_watch(
     let recursive = recursive.unwrap_or(false);
     // Recursive watch (workspace tree) emits a distinct event so the frontend
     // refreshes the tree instead of flagging a single tab file as changed.
-    let event_name: &'static str = if recursive { "tree-changed" } else { "file-changed" };
+    let event_name: &'static str = if recursive {
+        "tree-changed"
+    } else {
+        "file-changed"
+    };
 
     let mut debouncer = notify_debouncer_mini::new_debouncer(
         std::time::Duration::from_millis(500),

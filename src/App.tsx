@@ -158,6 +158,7 @@ export default function App() {
 
   // "Open with LightRead" from Explorer: second instance forwards here.
   useEffect(() => {
+    if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
     listen<string[]>("single-instance", async (e) => {
       // argv from second instance includes binary path at index 0, so skip argv[0]
@@ -179,6 +180,7 @@ export default function App() {
   // macOS: Finder "Open with LightRead" while running (single-instance plugin
   // is Windows/Linux only — Rust forwards the file URLs as mac-open events).
   useEffect(() => {
+    if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
     listen<string[]>("mac-open", async (e) => {
       for (const p of e.payload) {
@@ -197,6 +199,7 @@ export default function App() {
 
   // Intercept window close: prompt for unsaved tabs before exit.
   useEffect(() => {
+    if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
 
@@ -218,6 +221,7 @@ export default function App() {
 
   // Native Tauri v2 window drag-and-drop listener for external files/folders.
   useEffect(() => {
+    if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
 

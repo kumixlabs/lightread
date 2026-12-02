@@ -58,8 +58,7 @@ pub fn run() {
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
                         window_state::update_window_geometry(&win_clone, false);
                     }
-                    tauri::WindowEvent::CloseRequested { .. }
-                    | tauri::WindowEvent::Destroyed => {
+                    tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
                         window_state::update_window_geometry(&win_clone, true);
                     }
                     _ => {}
@@ -105,7 +104,12 @@ pub fn run() {
             if let tauri::RunEvent::Opened { urls } = _event {
                 let paths: Vec<String> = urls
                     .into_iter()
-                    .map(|u| u.to_string())
+                    .filter_map(|u| {
+                        u.to_file_path()
+                            .ok()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .or_else(|| (u.scheme() != "file").then(|| u.to_string()))
+                    })
                     .filter(|p| !p.is_empty())
                     .collect();
                 if !paths.is_empty() {

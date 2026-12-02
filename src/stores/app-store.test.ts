@@ -28,6 +28,7 @@ if (typeof window === "undefined" || !globalThis.localStorage) {
 }
 
 let writeTextFileImpl = async (_path: string, _contents: string): Promise<void> => {};
+let pickSavePathImpl = async (): Promise<string | null> => null;
 let isTauriVal = false;
 let checkImpl: () => Promise<{
   available: boolean;
@@ -71,7 +72,7 @@ mock.module("@/lib/tauri-api", () => ({
   searchInProject: async () => [],
   writeTextFile: (path: string, contents: string) => writeTextFileImpl(path, contents),
   pickFile: async () => null,
-  pickSavePath: async () => null,
+  pickSavePath: () => pickSavePathImpl(),
   pickFolder: async () => null,
   openInDefaultApp: async () => {},
   getFileUrl: (path: string) => path,
@@ -112,6 +113,7 @@ function seedTab(tab: Tab) {
 describe("app-store save, close, and watcher invariants", () => {
   beforeEach(async () => {
     writeTextFileImpl = async () => {};
+    pickSavePathImpl = async () => null;
     isTauriVal = false;
     checkImpl = async () => null;
     relaunchImpl = async () => {};
@@ -150,6 +152,24 @@ describe("app-store save, close, and watcher invariants", () => {
     expect(written).toBe(false);
     expect(useStore.getState().fileError).toContain("not valid UTF-8");
     expect(useStore.getState().tabs[0].draft).toBe("edited");
+  });
+
+  it("keeps original tab and draft intact when saveTabAs fails", async () => {
+    pickSavePathImpl = async () => "D:\\ws\\copy.txt";
+    writeTextFileImpl = async () => {
+      throw new Error("permission denied");
+    };
+
+    seedTab({
+      id: "D:/ws/orig.txt",
+      file: makeFile("D:/ws/orig.txt"),
+      draft: "edited",
+    });
+
+    await useStore.getState().saveTabAs("D:/ws/orig.txt");
+    expect(useStore.getState().tabs[0].id).toBe("D:/ws/orig.txt");
+    expect(useStore.getState().tabs[0].draft).toBe("edited");
+    expect(useStore.getState().fileError).toContain("permission denied");
   });
 
   it("saves dirty tab, clears draft, and suppresses self-write watcher echoes", async () => {
@@ -212,12 +232,24 @@ describe("app-store save, close, and watcher invariants", () => {
     expect(useStore.getState().activeTabId).toBeNull();
   });
 
-  it("deep-merges settings and guards invalid persisted theme, locale, or codeTheme", () => {
+  it("deep-merges settings and guards invalid or corrupt persisted entries", () => {
     const merge = useStore.persist.getOptions().merge!;
     const invalid = {
       settings: { theme: "neon", locale: "fr", codeTheme: "missing" },
     } as unknown as Parameters<typeof merge>[0];
     expect(merge(invalid, useStore.getState()).settings).toEqual(DEFAULT_SETTINGS);
+
+    const corrupt = "not-an-object" as unknown as Parameters<typeof merge>[0];
+    const mergedCorrupt = merge(corrupt, useStore.getState());
+    expect(mergedCorrupt.settings).toEqual(DEFAULT_SETTINGS);
+
+    const staleEphemeral = {
+      settingsOpen: true,
+      settings: { theme: "dark" },
+    } as unknown as Parameters<typeof merge>[0];
+    const mergedStale = merge(staleEphemeral, useStore.getState());
+    expect(mergedStale.settingsOpen).toBe(false);
+    expect(mergedStale.settings.theme).toBe("dark");
   });
 
   it("downloads update in background without auto-installing, holds dirty tabs, then installs on manual click", async () => {

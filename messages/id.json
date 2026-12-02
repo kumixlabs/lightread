@@ -8,7 +8,8 @@
       "system": "Sistem"
     },
     "dropHere": "Jatuhkan berkas atau folder di sini",
-    "dropHint": "Folder akan dibuka di penjelajah, berkas di tab baru"
+    "dropHint": "Folder akan dibuka di penjelajah, berkas di tab baru",
+    "commandFailed": "Tindakan gagal: {error}"
   },
   "ErrorBoundary": {
     "title": "Terjadi kesalahan",

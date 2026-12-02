@@ -2,7 +2,7 @@
 
 **Product:** LightRead\
 **Tagline:** Read. Edit. Preview. Nothing Else.\
-**Status:** Released (`v0.3.0`)\
+**Status:** Released (`v0.3.1`)\
 **Platforms:** Windows, macOS, Linux\
 **Primary Audience:** Anyone who needs to open, read, and lightly edit
 documents without launching a full code editor.

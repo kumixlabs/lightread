@@ -166,15 +166,11 @@ fn read_directory_inner(
 
         let children = if is_dir && depth < max_depth {
             // Symlink cycle detection: skip if canonical path already visited.
-            let canon = entry_path.canonicalize().unwrap_or_else(|_| entry_path.clone());
+            let canon = entry_path
+                .canonicalize()
+                .unwrap_or_else(|_| entry_path.clone());
             if seen.insert(canon) {
-                read_directory_inner(
-                    &entry_path,
-                    depth + 1,
-                    max_depth,
-                    seen,
-                )
-                .ok()
+                read_directory_inner(&entry_path, depth + 1, max_depth, seen).ok()
             } else {
                 None // symlink cycle — skip
             }
@@ -218,9 +214,7 @@ pub fn get_file_metadata(path: String) -> Result<FileMetadata, String> {
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs_f64()),
-        extension: path
-            .extension()
-            .map(|e| e.to_string_lossy().into_owned()),
+        extension: path.extension().map(|e| e.to_string_lossy().into_owned()),
     })
 }
 
@@ -270,11 +264,7 @@ pub fn delete_path(path: String) -> Result<(), String> {
 /// cannot cover "open anything from anywhere" — the user action here is the
 /// authorization.
 #[tauri::command]
-pub fn grant_asset_scope(
-    app: tauri::AppHandle,
-    path: String,
-    is_dir: bool,
-) -> Result<(), String> {
+pub fn grant_asset_scope(app: tauri::AppHandle, path: String, is_dir: bool) -> Result<(), String> {
     use tauri::Manager;
     let scopes = app.state::<tauri::scope::Scopes>();
     if is_dir {
@@ -302,9 +292,7 @@ pub fn read_app_config(app: tauri::AppHandle) -> Result<Option<String>, String> 
             app.path()
                 .config_dir()
                 .map(|b| b.join("LightRead").join("config.json")),
-            app.path()
-                .app_config_dir()
-                .map(|b| b.join("config.json")),
+            app.path().app_config_dir().map(|b| b.join("config.json")),
         ];
         for candidate in old_candidates.into_iter().flatten() {
             if candidate.exists() {
@@ -328,7 +316,12 @@ pub fn write_app_config(app: tauri::AppHandle, content: String) -> Result<(), St
     if let Some(parent) = config_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&config_path, content).map_err(|e| e.to_string())
+    let tmp = config_path.with_extension("json.tmp");
+    std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &config_path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 /// Natural sort comparison (alphanumeric/human sorting).
@@ -403,11 +396,13 @@ mod tests {
 
         let mut files = vec!["file10.txt", "file1.txt", "file2.txt", "file20.txt"];
         files.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(files, vec!["file1.txt", "file2.txt", "file10.txt", "file20.txt"]);
+        assert_eq!(
+            files,
+            vec!["file1.txt", "file2.txt", "file10.txt", "file20.txt"]
+        );
 
         let mut mixed = vec!["item1", "Item2", "item10"];
         mixed.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(mixed, vec!["item1", "Item2", "item10"]);
     }
 }
-

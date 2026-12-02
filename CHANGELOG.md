@@ -2,6 +2,24 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## 0.3.1 - 02-12-2026
+
+### Changed
+
+- **Template & CI alignment**: added `.gitattributes` (enforcing LF line endings on Windows checkout), anchored `/logs/` and `/dist/` in `.gitignore`, ran `.github/workflows/lint.yml` on `ubuntu-24.04`, enabled `cargo fmt --check`, `cargo check --locked`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` in `.github/actions/checks/action.yml`, and updated `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, and `.github/PULL_REQUEST_TEMPLATE.md`.
+- **Dependencies & build**: updated `@kumix/ui` (`^0.8.1`), `lucide-react` (`^1.86.0`), `@vitejs/plugin-react` (`^6.3.1`), `vite` (`^8.4.1`), and split `motion` chunks cleanly in `vite.config.ts`.
+- **Rust formatting & dynamic reset size**: formatted `src-tauri/` with `cargo fmt` and updated `window_state::reset_window_state` to read default dimensions from `tauri.conf.json` (`app.windows[0]`).
+
+### Added
+
+- **i18n literal key verification**: added `src/lib/i18n-usage.test.ts` validating literal `useTranslations` keys against `messages/en.json`, plus `App.commandFailed` localization (`messages/en.json`, `messages/id.json`).
+
+### Fixed
+
+- **Release workflow race condition**: updated `.github/workflows/release.yml` with `create-release` and `publish-release` jobs around `publish-tauri` (`releaseId` + direct GitHub Release Assets API upload for Windows portable `.exe`) so parallel matrix jobs never collide on release creation.
+- **Hardened store hydration & resets**: guarded `persist.merge` against corrupt non-object entries and stale ephemeral top-level flags (covered in `src/stores/app-store.test.ts`), propagated `resetSettings` errors in `SettingsDialog` (`toastError`), and wrapped `saveTabAs` file writes in `try/catch` to preserve tabs and drafts on failure.
+- **Atomic config writes, macOS open URLs & browser-dev guards**: switched `write_app_config` in `src-tauri/src/filesystem.rs` to atomic temp-write + rename, converted macOS `RunEvent::Opened` `file://` URLs via `to_file_path()` in `src-tauri/src/lib.rs`, and guarded Tauri window/event listeners in `src/App.tsx` and `src/hooks/use-file-watcher.ts` when running outside Tauri.
+
 ## 0.3.0 - 01-12-2026
 
 ### Added

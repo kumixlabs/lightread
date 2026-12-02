@@ -192,7 +192,7 @@ interface AppState {
   installUpdate: () => Promise<void>;
 
   updateSettings: (partial: Partial<AppSettings>) => void;
-  resetSettings: () => void;
+  resetSettings: () => Promise<void>;
   addRecent: (entry: RecentEntry) => void;
   removeRecent: (path: string) => void;
   clearRecents: () => void;
@@ -850,29 +850,35 @@ export const useStore = create<AppState>()(
         if (!rawNextPath) return;
         const nextPath = toPosix(rawNextPath);
         const contents = tab.draft ?? tab.file.content;
-        stampSelfWrite(nextPath);
-        await writeTextFile(nextPath, contents);
-        await grantAssetScope(nextPath, false).catch(() => {});
-        stopFileWatch(tab.file.path).catch(() => {});
-        const file = {
-          ...tab.file,
-          path: nextPath,
-          name: basename(nextPath),
-          content: contents,
-          size: new Blob([contents]).size,
-          lossy: false,
-        };
-        set((state) => ({
-          tabs: state.tabs.map((t) =>
-            t.id === tabId ? { ...t, id: nextPath, file, draft: undefined } : t,
-          ),
-          activeTabId: state.activeTabId === tabId ? nextPath : state.activeTabId,
-        }));
-        get().addRecent({ path: nextPath, name: file.name, isDir: false, openedAt: Date.now() });
         try {
-          await startFileWatch(nextPath);
+          stampSelfWrite(nextPath);
+          await writeTextFile(nextPath, contents);
+          await grantAssetScope(nextPath, false).catch(() => {});
+          stopFileWatch(tab.file.path).catch(() => {});
+          const file = {
+            ...tab.file,
+            path: nextPath,
+            name: basename(nextPath),
+            content: contents,
+            size: new Blob([contents]).size,
+            lossy: false,
+          };
+          set((state) => ({
+            tabs: state.tabs.map((t) =>
+              t.id === tabId ? { ...t, id: nextPath, file, draft: undefined } : t,
+            ),
+            activeTabId: state.activeTabId === tabId ? nextPath : state.activeTabId,
+            fileError: null,
+          }));
+          get().addRecent({ path: nextPath, name: file.name, isDir: false, openedAt: Date.now() });
+          try {
+            await startFileWatch(nextPath);
+          } catch (e) {
+            console.warn("[lightread] Failed start file watch:", nextPath, e);
+          }
         } catch (e) {
-          console.warn("[lightread] Failed start file watch:", nextPath, e);
+          // Keep original tab path and unsaved draft intact on write failure.
+          set({ fileError: `Failed to save ${basename(nextPath)}: ${String(e)}` });
         }
       },
 
@@ -985,12 +991,12 @@ export const useStore = create<AppState>()(
       updateSettings: (partial: Partial<AppSettings>) =>
         set((state) => ({ settings: { ...state.settings, ...partial } })),
 
-      resetSettings: () => {
+      resetSettings: async () => {
+        await resetWindowState();
         set({
           settings: { ...DEFAULT_SETTINGS },
           sidebarVisible: true,
         });
-        resetWindowState().catch(() => {});
       },
 
       addRecent: (entry: RecentEntry) =>
@@ -1026,9 +1032,12 @@ export const useStore = create<AppState>()(
       name: STORAGE_KEY,
       storage: createJSONStorage(() => persistentAppStorage),
       // Deep-merge + validate settings so newly added defaults (e.g. lineHeight,
-      // locale) keep defaults and unknown persisted values cannot crash IntlProvider.
+      // locale) keep defaults and unknown or corrupt persisted entries cannot crash IntlProvider.
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<AppState>;
+        const p =
+          typeof persisted === "object" && persisted !== null
+            ? (persisted as Partial<AppState>)
+            : {};
         const rawRecents = Array.isArray(p.recents) ? p.recents : current.recents;
         const seen = new Set<string>();
         const sanitized: RecentEntry[] = [];
@@ -1039,9 +1048,12 @@ export const useStore = create<AppState>()(
           seen.add(norm);
           sanitized.push({ ...r, path: norm });
         }
+        const rawSettings =
+          typeof p.settings === "object" && p.settings !== null
+            ? (p.settings as Partial<Record<keyof AppSettings, unknown>>)
+            : undefined;
         return {
           ...current,
-          ...p,
           sessionTabs: Array.isArray(p.sessionTabs)
             ? p.sessionTabs.filter((t): t is string => typeof t === "string").map(toPosix)
             : current.sessionTabs,
@@ -1049,10 +1061,7 @@ export const useStore = create<AppState>()(
           sessionRootPath:
             typeof p.sessionRootPath === "string" ? toPosix(p.sessionRootPath) : null,
           recents: sanitized,
-          settings: sanitizeSettings(
-            p.settings as Partial<Record<keyof AppSettings, unknown>> | undefined,
-            current.settings,
-          ),
+          settings: sanitizeSettings(rawSettings, current.settings),
         };
       },
       partialize: (state) => ({

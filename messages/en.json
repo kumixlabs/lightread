@@ -8,7 +8,8 @@
       "system": "System"
     },
     "dropHere": "Drop files or folder here",
-    "dropHint": "Folders will open in explorer, files in new tabs"
+    "dropHint": "Folders will open in explorer, files in new tabs",
+    "commandFailed": "Action failed: {error}"
   },
   "ErrorBoundary": {
     "title": "Something went wrong",

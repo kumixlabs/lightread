@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 
+import { isTauri } from "@/lib/tauri-api";
 import { treeEventGuard, useStore } from "@/stores/app-store";
 
 export function useFileWatcher() {
@@ -8,6 +9,7 @@ export function useFileWatcher() {
   const refreshTree = useStore((s) => s.refreshTree);
 
   useEffect(() => {
+    if (!isTauri()) return;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
 
@@ -30,6 +32,7 @@ export function useFileWatcher() {
   // External deletes/renames anywhere in the workspace → reload the tree.
   // Rust debounces to 500ms; trailing timer coalesces bursts (e.g. git checkout).
   useEffect(() => {
+    if (!isTauri()) return;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;

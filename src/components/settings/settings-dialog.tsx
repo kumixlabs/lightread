@@ -18,7 +18,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import { ConfirmDialog } from "@kumix/ui/custom/confirm-dialog";
-import { toastSuccess } from "@kumix/ui/custom/toast";
+import { toastError, toastSuccess } from "@kumix/ui/custom/toast";
 import { BubbleSlider } from "@kumix/ui/motion/range-slider-bubble";
 import {
   MorphSelect,
@@ -93,10 +93,16 @@ export function SettingsDialog() {
   const resetSettings = useStore((s) => s.resetSettings);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const handleReset = () => {
+  const handleReset = async () => {
     setConfirmReset(false);
-    resetSettings();
-    toastSuccess({ message: t("resetSuccess") });
+    try {
+      await resetSettings();
+      toastSuccess({ message: t("resetSuccess") });
+    } catch (err) {
+      toastError({
+        message: appT("commandFailed", { error: err instanceof Error ? err.message : String(err) }),
+      });
+    }
   };
 
   return (

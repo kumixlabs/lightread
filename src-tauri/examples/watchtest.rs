@@ -3,13 +3,15 @@ use std::time::Duration;
 fn main() {
     let dir = std::env::args().nth(1).expect("usage: watchtest <dir>");
     let (tx, rx) = std::sync::mpsc::channel();
-    let mut debouncer =
-        notify_debouncer_mini::new_debouncer(Duration::from_millis(500), move |res: notify_debouncer_mini::DebounceEventResult| {
+    let mut debouncer = notify_debouncer_mini::new_debouncer(
+        Duration::from_millis(500),
+        move |res: notify_debouncer_mini::DebounceEventResult| {
             if res.is_ok() {
                 let _ = tx.send(());
             }
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     debouncer
         .watcher()
         .watch(

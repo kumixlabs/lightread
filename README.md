@@ -64,11 +64,17 @@ Grab the latest release for your platform from [GitHub Releases](https://github.
 ## Development
 
 ```bash
-bun install          # install deps
-bun run build        # frontend build (tsc + vite)
-cargo check          # rust typecheck (in src-tauri/)
-bun tauri dev        # full dev launch
-bun tauri build      # production build
+bun install                                        # install deps
+bun run lint                                       # Biome check
+bun run types:check                                # TypeScript check (tsc -b)
+bun test                                           # Frontend unit tests
+bun run build                                      # frontend build (tsc + vite)
+cargo fmt --check                                  # Rust format check (in src-tauri/)
+cargo check --locked                               # rust typecheck (in src-tauri/)
+cargo clippy --locked --all-targets -- -D warnings # Rust linter (in src-tauri/)
+cargo test --locked                                # Rust tests (in src-tauri/)
+bun tauri dev                                      # full dev launch
+bun tauri build                                    # production build
 ```
 
 ## License
