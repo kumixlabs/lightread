@@ -31,14 +31,37 @@ export function useKeyboardShortcuts() {
       }
     };
 
+    const prodDesktop = isTauri() && !import.meta.env.DEV;
     const handler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
       const s = useStore.getState();
       const ctrl = e.ctrlKey || e.metaKey;
       const shift = e.shiftKey;
       const key = e.key.toLowerCase(); // CapsLock/layout must not break letters
+
+      if (
+        prodDesktop &&
+        (e.key === "F5" ||
+          e.key === "F12" ||
+          (ctrl && !e.altKey && key === "u") ||
+          (ctrl && shift && !e.altKey && (key === "i" || key === "j")))
+      ) {
+        e.preventDefault();
+        return;
+      }
+
       // Dialog inputs own their keystrokes — don't steal open/find shortcuts
       // while a modal (quick open, settings, project search, open recent) has focus.
-      const inModal = s.quickOpenOpen || s.settingsOpen || s.projectSearchOpen || s.recentOpen;
+      const inModal =
+        s.quickOpenOpen ||
+        s.settingsOpen ||
+        s.projectSearchOpen ||
+        s.recentOpen ||
+        Boolean(
+          document.querySelector(
+            '[role="dialog"][aria-modal="true"]:not([data-closed]), [role="alertdialog"]:not([data-closed])',
+          ),
+        );
 
       if (ctrl && shift && key === "o" && !inModal) {
         e.preventDefault();
@@ -66,7 +89,7 @@ export function useKeyboardShortcuts() {
         }
         return;
       }
-      if (ctrl && shift && key === "v") {
+      if (ctrl && shift && key === "v" && !inModal) {
         const tab = s.tabs.find((t) => t.id === s.activeTabId);
         if (tab?.file.viewerType === "markdown") {
           e.preventDefault();
@@ -111,13 +134,13 @@ export function useKeyboardShortcuts() {
         return;
       }
       if (ctrl && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0")) {
+        e.preventDefault();
         const { fontSize } = s.settings;
         const next =
           e.key === "0"
             ? DEFAULT_SETTINGS.fontSize
             : Math.min(28, Math.max(10, fontSize + (e.key === "-" ? -1 : 1)));
         if (next !== fontSize) {
-          e.preventDefault();
           s.updateSettings({ fontSize: next });
         }
         return;
@@ -127,7 +150,7 @@ export function useKeyboardShortcuts() {
         s.toggleSidebar();
         return;
       }
-      if (ctrl && e.key === "," && !inModal) {
+      if (ctrl && !e.altKey && !shift && e.key === "," && !inModal) {
         e.preventDefault();
         s.setSettingsOpen(true);
         return;
@@ -152,6 +175,20 @@ export function useKeyboardShortcuts() {
           closeTopDialog();
         }
         return;
+      }
+      if (
+        prodDesktop &&
+        ctrl &&
+        !e.altKey &&
+        (key === "r" ||
+          key === "s" ||
+          key === "p" ||
+          key === "o" ||
+          key === "f" ||
+          key === "h" ||
+          key === "w")
+      ) {
+        e.preventDefault();
       }
     };
     window.addEventListener("keydown", handler);

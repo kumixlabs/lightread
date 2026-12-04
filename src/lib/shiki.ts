@@ -27,8 +27,8 @@ export const CORE_LANGS = [
   "csharp",
 ];
 
-export const INITIAL_THEMES = ["github-light", "github-dark"] as const;
-export const EXTRA_THEMES = [
+const INITIAL_THEMES = ["github-light", "github-dark"] as const;
+const EXTRA_THEMES = [
   "one-dark-pro",
   "dracula",
   "nord",

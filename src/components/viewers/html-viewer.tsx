@@ -10,10 +10,9 @@ interface HtmlViewerProps {
   tabId?: string;
   draft?: string;
   readOnly?: boolean;
-  onCursor?: (line: number, col: number) => void;
 }
 
-export function HtmlViewer({ content, tabId, draft, readOnly, onCursor }: HtmlViewerProps) {
+export function HtmlViewer({ content, tabId, draft, readOnly }: HtmlViewerProps) {
   const t = useTranslations("Viewer");
   const settings = useStore((s) => s.settings);
   // Preview/Source mode persists per tab (survives remounts on tab switch).
@@ -76,7 +75,6 @@ export function HtmlViewer({ content, tabId, draft, readOnly, onCursor }: HtmlVi
             tabId={tabId}
             draft={draft}
             readOnly={readOnly}
-            onCursor={onCursor}
           />
         )}
       </div>

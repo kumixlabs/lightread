@@ -80,12 +80,18 @@ export function ImageViewer({ file }: ImageViewerProps) {
 
   const handleMouseUp = () => setDragging(false);
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    setUserZoomed(true);
-    const factor = e.deltaY < 0 ? 1.15 : 0.85;
-    setZoom((z) => Math.min(Math.max(z * factor, 0.1), 10));
-  };
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      setUserZoomed(true);
+      const factor = e.deltaY < 0 ? 1.15 : 0.85;
+      setZoom((z) => Math.min(Math.max(z * factor, 0.1), 10));
+    };
+    container.addEventListener("wheel", onWheel, { passive: false });
+    return () => container.removeEventListener("wheel", onWheel);
+  }, []);
 
   const zoomIn = () => {
     setUserZoomed(true);
@@ -158,7 +164,6 @@ export function ImageViewer({ file }: ImageViewerProps) {
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
-        onWheel={handleWheel}
       >
         {loading && (
           <div className="absolute inset-0 flex items-center justify-center">

@@ -65,8 +65,14 @@ export function FindBar() {
       const line = content.slice(0, pos).split("\n").length;
       const ta = viewer.querySelector("textarea");
       if (ta) {
+        ta.setSelectionRange(pos, pos);
+        const gutter = viewer.querySelector<HTMLElement>("[data-gutter]");
+        const gutterRow = gutter?.children[Math.max(0, line - 1)] as HTMLElement | undefined;
         const lh = Number.parseFloat(getComputedStyle(ta).lineHeight) || 20;
-        ta.scrollTop = Math.max(0, (line - 1) * lh + 16 - ta.clientHeight / 3);
+        ta.scrollTop = gutterRow
+          ? Math.max(0, gutterRow.offsetTop - ta.clientHeight / 3)
+          : Math.max(0, (line - 1) * lh + 16 - ta.clientHeight / 3);
+        if (gutter) gutter.scrollTop = ta.scrollTop;
         return;
       }
       const codeLine = viewer.querySelectorAll<HTMLElement>(".code-line")[line - 1];

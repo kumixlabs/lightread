@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileUp, FolderDown } from "lucide-react";
 import { useTranslations } from "use-intl";
 
-import { ToastContainer } from "@kumix/ui/custom/toast";
+import { ToastContainer, toastSuccess } from "@kumix/ui/custom/toast";
 import { SoundProvider } from "@kumix/ui/lib/sound";
 import { TooltipProvider } from "@kumix/ui/motion/tooltip";
 import { AppShell } from "@/components/layout/app-shell";
@@ -18,6 +18,7 @@ import {
   pickFile,
   pickFolder,
   readAppConfig,
+  supportsInAppUpdates,
 } from "@/lib/tauri-api";
 import { sanitizeSettings, toPosix, useStore } from "@/stores/app-store";
 
@@ -27,7 +28,9 @@ export default function App() {
   useFileWatcher();
 
   const t = useTranslations("App");
+  const updaterT = useTranslations("Updater");
   const [isDragOver, setIsDragOver] = useState(false);
+  const [configHydrated, setConfigHydrated] = useState(!isTauri());
   const openFile = useStore((s) => s.openFile);
   const openFolder = useStore((s) => s.openFolder);
 
@@ -77,6 +80,11 @@ export default function App() {
                 return {
                   recents: mergedRecents.sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)),
                   settings: sanitizeSettings(diskState.settings, current.settings),
+                  lastNotifiedVersion:
+                    current.lastNotifiedVersion ??
+                    (typeof diskState.lastNotifiedVersion === "string"
+                      ? diskState.lastNotifiedVersion
+                      : null),
                   sessionRootPath:
                     current.sessionRootPath ??
                     (typeof diskState.sessionRootPath === "string"
@@ -101,15 +109,21 @@ export default function App() {
           }
         } catch (e) {
           console.warn("[lightread] failed to sync disk config on startup:", e);
+        } finally {
+          if (!cancelled) setConfigHydrated(true);
         }
 
-        // Silent update check once per launch; auto-downloads in the background and waits
-        // for a manual user click on "Restart to update" before installing.
-        if (!cancelled) {
-          void useStore
-            .getState()
-            .checkForUpdates()
-            .then((available) => (available ? useStore.getState().downloadUpdate() : undefined))
+        // Silent update check once per launch on supported packaged builds;
+        // auto-downloads in the background and waits for a manual user click on
+        // "Restart to update" before installing.
+        if (!import.meta.env.DEV && !cancelled) {
+          void supportsInAppUpdates()
+            .then((supported) =>
+              supported && !cancelled ? useStore.getState().checkForUpdates() : false,
+            )
+            .then((available) =>
+              available && !cancelled ? useStore.getState().downloadUpdate() : undefined,
+            )
             .catch(() => {});
         }
       }
@@ -259,6 +273,61 @@ export default function App() {
     };
   }, [openFile, openFolder]);
 
+  // Show a one-time confirmation toast after restarting into a newly installed version,
+  // waiting until OS config hydration completes so disk `lastNotifiedVersion` isn't raced.
+  useEffect(() => {
+    if (!isTauri() || !configHydrated) return;
+    let active = true;
+    const frame = requestAnimationFrame(() => {
+      if (!active) return;
+      const state = useStore.getState();
+      const previous = state.lastNotifiedVersion;
+      if (previous === __APP_VERSION__) return;
+      if (previous === null) {
+        state.setLastNotifiedVersion(__APP_VERSION__);
+        return;
+      }
+      const shown = toastSuccess({
+        id: "updater-updated",
+        message: updaterT("updated", { version: __APP_VERSION__ }),
+        duration: 6000,
+      });
+      if (shown) state.setLastNotifiedVersion(__APP_VERSION__);
+    });
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+    };
+  }, [configHydrated, updaterT]);
+
+  // Suppress WebView's browser context menu (Reload/Save As/Inspect) in packaged
+  // production builds while keeping dev tools available and native Copy/Paste
+  // working inside editable fields or selected text.
+  useEffect(() => {
+    if (import.meta.env.DEV || !isTauri()) return;
+    const onContextMenu = (event: MouseEvent) => {
+      if (event.defaultPrevented) return;
+      const target =
+        event.target instanceof HTMLElement
+          ? event.target
+          : event.target instanceof Node
+            ? event.target.parentElement
+            : null;
+      if (
+        target?.isContentEditable ||
+        target?.closest(
+          'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea',
+        ) ||
+        window.getSelection()?.toString().trim()
+      ) {
+        return;
+      }
+      event.preventDefault();
+    };
+    window.addEventListener("contextmenu", onContextMenu);
+    return () => window.removeEventListener("contextmenu", onContextMenu);
+  }, []);
+
   return (
     <SoundProvider>
       <TooltipProvider delay={300}>
@@ -277,7 +346,7 @@ export default function App() {
             </div>
           )}
         </div>
-        <ToastContainer />
+        <ToastContainer position="bottom-right" />
       </TooltipProvider>
     </SoundProvider>
   );

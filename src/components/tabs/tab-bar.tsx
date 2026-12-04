@@ -9,7 +9,6 @@ import {
   Globe,
   Layers,
   type LucideIcon,
-  Plus,
   SquareX,
   X,
 } from "lucide-react";
@@ -21,7 +20,6 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@kumix/ui/motion/context-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/motion/tooltip";
 import { ScrollArea, ScrollBar } from "@kumix/ui/ui/scroll-area";
 import { getFileIcon as getExtFileIcon } from "@/components/explorer/file-tree-node";
 import { AUDIO_EXTENSIONS } from "@/lib/file-types/registry";
@@ -148,7 +146,7 @@ export function TabBar() {
                         }
                       }}
                       className={cn(
-                        "group border-border relative flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2 border-r px-3 text-[13px] transition-all",
+                        "group border-border relative flex h-9 max-w-56 min-w-0 shrink-0 cursor-pointer items-center gap-2 border-r px-3 text-[13px] transition-all",
                         isActive
                           ? "bg-background text-foreground"
                           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -206,19 +204,6 @@ export function TabBar() {
           <ScrollBar orientation="horizontal" className="h-1.5" />
         </ScrollArea>
       </div>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            onClick={() => window.__lightread?.openFile()}
-            className="text-muted-foreground hover:bg-background hover:text-foreground flex w-8 shrink-0 items-center justify-center transition-colors"
-            aria-label={t("openFileTooltip")}
-          >
-            <Plus className="size-4" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent>{t("openFileTooltip")}</TooltipContent>
-      </Tooltip>
     </div>
   );
 }

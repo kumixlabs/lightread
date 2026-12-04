@@ -78,10 +78,8 @@ function extractToc(md: string): TocEntry[] {
 
 export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownViewerProps) {
   const t = useTranslations("Viewer");
-  const activeTabId = useStore((s) => s.activeTabId);
   const setPreviewMode = useStore((s) => s.setPreviewMode);
   const openFile = useStore((s) => s.openFile);
-  const setCursor = useStore((s) => s.setCursor);
   const fontSize = useStore((s) => s.settings.fontSize);
   const lineHeight = useStore((s) => s.settings.lineHeight);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -241,6 +239,7 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
               active={showToc}
               onClick={() => setShowToc((v) => !v)}
               icon={<ListTree className="size-3.5" />}
+              className="hidden lg:inline-flex"
             >
               {t("outline")}
             </ModeButton>
@@ -250,8 +249,13 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
       <div className="flex min-h-0 flex-1">
         <div
           ref={containerRef}
-          className="markdown-body prose dark:prose-invert min-h-0 max-w-none flex-1 overflow-y-auto"
-          data-viewer-content
+          className={cn(
+            "min-h-0 flex-1",
+            previewMode
+              ? "markdown-body prose dark:prose-invert max-w-none overflow-y-auto"
+              : "overflow-hidden",
+          )}
+          data-viewer-content={previewMode || undefined}
         >
           {previewMode ? (
             <div
@@ -262,12 +266,7 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
               {markdown}
             </div>
           ) : (
-            <TextEditor
-              tabId={tabId}
-              content={content}
-              onCursor={tabId === activeTabId ? setCursor : undefined}
-              readOnly={file.truncated || file.lossy}
-            />
+            <TextEditor tabId={tabId} content={content} readOnly={file.truncated || file.lossy} />
           )}
         </div>
         {previewMode && showToc && toc.length >= 3 && (
@@ -305,11 +304,13 @@ function ModeButton({
   onClick,
   icon,
   children,
+  className,
 }: {
   active: boolean;
   onClick: () => void;
   icon: React.ReactNode;
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
     <button
@@ -319,6 +320,7 @@ function ModeButton({
         active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+        className,
       )}
     >
       {icon}

@@ -5,7 +5,14 @@
     "mode": {
       "light": "Terang",
       "dark": "Gelap",
-      "system": "Sistem"
+      "system": "Sistem",
+      "cycle": "Tema: {current} (klik untuk {next})"
+    },
+    "window": {
+      "minimize": "Perkecil",
+      "maximize": "Perbesar",
+      "restore": "Pulihkan",
+      "close": "Tutup"
     },
     "dropHere": "Jatuhkan berkas atau folder di sini",
     "dropHint": "Folder akan dibuka di penjelajah, berkas di tab baru",
@@ -16,14 +23,32 @@
     "description": "Terjadi galat tak terduga pada antarmuka. Memuat ulang aplikasi biasanya mengatasi masalah ini.",
     "reload": "Muat ulang"
   },
+  "Header": {
+    "menu": {
+      "label": "Menu",
+      "settings": "Setelan aplikasi",
+      "checkUpdates": "Periksa pembaruan",
+      "about": "Tentang aplikasi"
+    },
+    "restartToUpdate": "Mulai ulang untuk memperbarui",
+    "restartToUpdateTooltip": "Pasang v{version} lalu mulai ulang"
+  },
+  "About": {
+    "description": "Baca. Sunting. Pratinjau. Itu Saja.",
+    "version": "Versi {version}",
+    "versionDate": "Versi bertanggal {date}",
+    "rights": "© {year} <strong>{author}</strong>. Hak cipta dilindungi."
+  },
+  "Updater": {
+    "updated": "Berhasil diperbarui ke v{version}.",
+    "desktopOnly": "Pemeriksaan pembaruan hanya tersedia di aplikasi desktop.",
+    "notInPackaged": "Pembaruan hanya tersedia di aplikasi terpaket.",
+    "unsupported": "Build ini menggunakan pembaruan manual."
+  },
   "Toolbar": {
     "toggleSidebar": "Tampilkan/Sembunyikan Bilah Samping (Ctrl+B)",
     "openFolder": "Buka Folder (Ctrl+Shift+O)",
-    "openFile": "Buka Berkas (Ctrl+O)",
-    "settings": "Pengaturan",
-    "settingsTooltip": "Pengaturan (Ctrl+,)",
-    "restartToUpdate": "Mulai ulang untuk memperbarui",
-    "restartToUpdateTooltip": "Pasang v{version} lalu mulai ulang"
+    "openFile": "Buka Berkas (Ctrl+O)"
   },
   "Sidebar": {
     "searchPlaceholder": "Cari berkas...",
@@ -58,22 +83,7 @@
     "closeTab": "Tutup tab",
     "close": "Tutup",
     "closeOthers": "Tutup Lainnya",
-    "closeAll": "Tutup Semua",
-    "openFileTooltip": "Buka Berkas (Ctrl+O)"
-  },
-  "StatusBar": {
-    "changed": "Berubah",
-    "lines": "{count} baris",
-    "bigChars": "1Jt+ karakter",
-    "kChars": "{count}rb karakter",
-    "wordsAndChars": "{words} kata, {chars} karakter",
-    "cursorPos": "Brs {line}, Kol {col}",
-    "downloadingTitle": "Mengunduh versi {version}...",
-    "restartTitle": "Versi {version} selesai diunduh — klik untuk memasang dan mulai ulang",
-    "availableTitle": "Versi {version} tersedia — klik untuk mengunduh",
-    "restartToUpdate": "Mulai ulang untuk memperbarui",
-    "updateFailed": "Pembaruan gagal — klik untuk coba lagi",
-    "themeTitle": "Tema: {theme}"
+    "closeAll": "Tutup Semua"
   },
   "Welcome": {
     "openFile": "Buka Berkas",
@@ -131,11 +141,13 @@
     "matchPlural": "{count} kecocokan"
   },
   "QuickOpen": {
+    "title": "Buka Cepat",
     "searchPlaceholder": "Cari berkas berdasarkan nama...",
     "recentPlaceholder": "Berkas terbaru...",
     "noMatches": "Tidak ada berkas yang cocok"
   },
   "RecentDialog": {
+    "title": "Proyek dan Berkas Terbaru",
     "placeholder": "Cari proyek dan berkas terbaru... (Ctrl+R)",
     "noMatches": "Tidak ada proyek atau berkas yang cocok",
     "projectsAndFolders": "Proyek & Folder",
@@ -201,7 +213,7 @@
     "fontSize": "Ukuran huruf",
     "lineHeight": "Tinggi baris",
     "lineNumbers": "Nomor baris",
-    "lineNumbersHint": "Tampilkan nomor baris di penampil kode",
+    "lineNumbersHint": "Tampilkan nomor baris di penampil kode dan penyunting teks",
     "wordWrap": "Bungkus kata",
     "wordWrapHint": "Bungkus baris panjang",
     "autoRefresh": "Segarkan otomatis",
@@ -228,6 +240,7 @@
     "checkGitHubHint": "Periksa pembaruan di GitHub Releases",
     "restartToUpdate": "Mulai ulang untuk memperbarui",
     "downloadTo": "Unduh v{version}",
+    "tryAgain": "Coba lagi",
     "checking": "Memeriksa...",
     "updating": "Memperbarui...",
     "upToDate": "Sudah terbaru",

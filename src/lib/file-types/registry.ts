@@ -1,6 +1,6 @@
 import type { FileCategory, FileTypeDefinition, ViewerType } from "@/types";
 
-export const FILE_TYPES: FileTypeDefinition[] = [
+const FILE_TYPES: FileTypeDefinition[] = [
   {
     id: "typescript",
     extensions: [".ts", ".tsx", ".mts", ".cts"],
@@ -546,7 +546,7 @@ const IMAGE_EXTENSIONS = new Set([
   ".tif",
 ]);
 
-export function getExtension(filename: string): string {
+function getExtension(filename: string): string {
   const lower = filename.toLowerCase();
   const dotIdx = lower.lastIndexOf(".");
   if (dotIdx <= 0) return "";
@@ -606,12 +606,4 @@ export function detectFileType(filename: string): FileTypeDefinition {
   }
 
   return { id: "text", extensions: [ext], category: "text", viewer: "text" };
-}
-
-export function isImageFile(filename: string): boolean {
-  return IMAGE_EXTENSIONS.has(getExtension(filename));
-}
-
-export function isBinaryExtension(filename: string): boolean {
-  return BINARY_EXTENSIONS.has(getExtension(filename));
 }

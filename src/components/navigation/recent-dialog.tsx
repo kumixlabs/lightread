@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Folder, Search, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 
-import { Dialog, DialogContent } from "@kumix/ui/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@kumix/ui/ui/dialog";
 import { Input } from "@kumix/ui/ui/input";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
@@ -151,6 +151,7 @@ export function RecentDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="border-border gap-0 overflow-hidden rounded-xl p-0 shadow-2xl sm:max-w-2xl [&>button]:hidden">
+        <DialogTitle className="sr-only">{t("title")}</DialogTitle>
         <div className="border-border flex items-center gap-2.5 border-b px-4 py-3">
           <Search className="text-muted-foreground size-4" />
           <Input

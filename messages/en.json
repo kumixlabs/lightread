@@ -5,7 +5,14 @@
     "mode": {
       "light": "Light",
       "dark": "Dark",
-      "system": "System"
+      "system": "System",
+      "cycle": "Theme: {current} (click for {next})"
+    },
+    "window": {
+      "minimize": "Minimize",
+      "maximize": "Maximize",
+      "restore": "Restore",
+      "close": "Close"
     },
     "dropHere": "Drop files or folder here",
     "dropHint": "Folders will open in explorer, files in new tabs",
@@ -16,14 +23,32 @@
     "description": "An unexpected error occurred in the interface. Reloading the app usually resolves this.",
     "reload": "Reload app"
   },
+  "Header": {
+    "menu": {
+      "label": "Menu",
+      "settings": "App settings",
+      "checkUpdates": "Check updates",
+      "about": "About app"
+    },
+    "restartToUpdate": "Restart to update",
+    "restartToUpdateTooltip": "Install v{version} and restart"
+  },
+  "About": {
+    "description": "Read. Edit. Preview. Nothing Else.",
+    "version": "Version {version}",
+    "versionDate": "Version dated {date}",
+    "rights": "© {year} <strong>{author}</strong>. All rights reserved."
+  },
+  "Updater": {
+    "updated": "Updated to v{version}.",
+    "desktopOnly": "Update checks are available in the desktop app.",
+    "notInPackaged": "Updates are only available in the packaged app.",
+    "unsupported": "This build uses manual updates."
+  },
   "Toolbar": {
     "toggleSidebar": "Toggle Sidebar (Ctrl+B)",
     "openFolder": "Open Folder (Ctrl+Shift+O)",
-    "openFile": "Open File (Ctrl+O)",
-    "settings": "Settings",
-    "settingsTooltip": "Settings (Ctrl+,)",
-    "restartToUpdate": "Restart to update",
-    "restartToUpdateTooltip": "Install v{version} and restart"
+    "openFile": "Open File (Ctrl+O)"
   },
   "Sidebar": {
     "searchPlaceholder": "Search files...",
@@ -58,22 +83,7 @@
     "closeTab": "Close tab",
     "close": "Close",
     "closeOthers": "Close Others",
-    "closeAll": "Close All",
-    "openFileTooltip": "Open File (Ctrl+O)"
-  },
-  "StatusBar": {
-    "changed": "Changed",
-    "lines": "{count} lines",
-    "bigChars": "1M+ chars",
-    "kChars": "{count}k chars",
-    "wordsAndChars": "{words} words, {chars} chars",
-    "cursorPos": "Ln {line}, Col {col}",
-    "downloadingTitle": "Downloading version {version}...",
-    "restartTitle": "Version {version} downloaded — click to install and restart",
-    "availableTitle": "Version {version} available — click to download",
-    "restartToUpdate": "Restart to update",
-    "updateFailed": "Update failed — click to retry",
-    "themeTitle": "Theme: {theme}"
+    "closeAll": "Close All"
   },
   "Welcome": {
     "openFile": "Open File",
@@ -131,11 +141,13 @@
     "matchPlural": "{count} matches"
   },
   "QuickOpen": {
+    "title": "Quick Open",
     "searchPlaceholder": "Search files by name...",
     "recentPlaceholder": "Recent files...",
     "noMatches": "No matching files"
   },
   "RecentDialog": {
+    "title": "Recent Projects and Files",
     "placeholder": "Search recent projects and files... (Ctrl+R)",
     "noMatches": "No matching recent projects or files",
     "projectsAndFolders": "Projects & Folders",
@@ -201,7 +213,7 @@
     "fontSize": "Font size",
     "lineHeight": "Line height",
     "lineNumbers": "Line numbers",
-    "lineNumbersHint": "Show line numbers in code viewer",
+    "lineNumbersHint": "Show line numbers in code and text editors",
     "wordWrap": "Word wrap",
     "wordWrapHint": "Wrap long lines",
     "autoRefresh": "Auto refresh",
@@ -228,6 +240,7 @@
     "checkGitHubHint": "Check GitHub Releases for updates",
     "restartToUpdate": "Restart to update",
     "downloadTo": "Download v{version}",
+    "tryAgain": "Try again",
     "checking": "Checking...",
     "updating": "Updating...",
     "upToDate": "Up to date",

@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { isValidTheme } from "@/hooks/use-theme";
+import { detectFileType } from "@/lib/file-types/registry";
 import {
   createDir,
   createFile,
@@ -19,11 +20,20 @@ import {
   startFileWatch,
   stopAllWatches,
   stopFileWatch,
+  supportsInAppUpdates,
   writeAppConfig,
   writeTextFile,
 } from "@/lib/tauri-api";
-import { basename, toPosix } from "@/lib/utils";
-import type { AppSettings, CodeTheme, FileNode, Locale, RecentEntry, Tab } from "@/types";
+import { basename, extname, toPosix } from "@/lib/utils";
+import type {
+  AppSettings,
+  CodeTheme,
+  FileNode,
+  LoadedFile,
+  Locale,
+  RecentEntry,
+  Tab,
+} from "@/types";
 
 export { toPosix };
 
@@ -61,6 +71,7 @@ export function markTreeRead() {
 let stagedUpdate: Update | null = null;
 let stagedDownloaded = false;
 let updateInFlight = false;
+const UPDATE_CHECK_TIMEOUT_MS = 15_000;
 
 function setStagedUpdate(next: Update | null, downloaded: boolean) {
   if (stagedUpdate && stagedUpdate !== next) {
@@ -106,6 +117,8 @@ interface AppState {
   settingsOpen: boolean;
   projectSearchOpen: boolean;
   sidebarVisible: boolean;
+  /** Last app version the post-update toast was acknowledged for; `null` until initialized on first run. */
+  lastNotifiedVersion: string | null;
 
   fileLoading: boolean;
   fileError: string | null;
@@ -122,14 +135,13 @@ interface AppState {
   updateProgress: { received: number; total: number | null } | null;
   /** Update downloaded and staged; relaunch is held until dirty tabs are saved. */
   updatePendingRestart: boolean;
+  /** True when the current platform/package does not support in-app updates (e.g. non-AppImage Linux or `.portable` Windows). */
+  updateUnsupported: boolean;
   updateError: string | null;
-  /** Cursor position of the active editable surface (for status bar). */
-  cursor: { line: number; col: number };
   /** Session restore: persisted open-tab paths (content is NOT restored). */
   sessionTabs: string[];
   sessionActive: string | null;
   sessionRootPath: string | null;
-  setCursor: (line: number, col: number) => void;
 
   settings: AppSettings;
   recents: RecentEntry[];
@@ -152,9 +164,9 @@ interface AppState {
   setQuickOpenOpen: (open: boolean) => void;
   setRecentOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
+  setLastNotifiedVersion: (version: string | null) => void;
   setProjectSearchOpen: (open: boolean) => void;
   toggleSidebar: () => void;
-  setSidebarVisible: (visible: boolean) => void;
 
   reloadFile: (tabId: string) => Promise<void>;
   markFileChanged: (path: string) => void;
@@ -212,11 +224,11 @@ const VALID_CODE_THEMES = new Set<CodeTheme>([
   "monokai",
 ]);
 
-export function isValidLocale(value: unknown): value is Locale {
+function isValidLocale(value: unknown): value is Locale {
   return value === "en" || value === "id";
 }
 
-export function detectLocale(): Locale {
+function detectLocale(): Locale {
   if (typeof navigator === "undefined" || !navigator.language) return "en";
   return navigator.language.toLowerCase().startsWith("id") ? "id" : "en";
 }
@@ -225,17 +237,44 @@ function isDirty(tab: Tab | undefined): boolean {
   return !!tab && tab.draft !== undefined && tab.draft !== tab.file.content;
 }
 
+function withUpdatedPath(
+  file: LoadedFile,
+  nextPath: string,
+  extra?: Partial<LoadedFile>,
+): LoadedFile {
+  const name = basename(nextPath);
+  const typeDef = detectFileType(name);
+  return {
+    ...file,
+    ...extra,
+    path: nextPath,
+    name,
+    extension: extname(nextPath),
+    viewerType: typeDef.viewer,
+    language: typeDef.language,
+    category: typeDef.category,
+  };
+}
+
+function filterOutPaths(set: Set<string>, matches: (path: string) => boolean): Set<string> {
+  const next = new Set<string>();
+  for (const item of set) {
+    if (!matches(item)) next.add(item);
+  }
+  return next;
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
   locale: detectLocale(),
   fontSize: 14,
   lineHeight: 1.75,
-  sidebarWidth: 260,
+  sidebarWidth: 280,
   showLineNumbers: true,
   wordWrap: true,
   autoRefresh: true,
   codeTheme: "auto",
-  markdownDefaultMode: "source",
+  markdownDefaultMode: "preview",
 };
 
 export function sanitizeSettings(
@@ -256,7 +295,7 @@ export function sanitizeSettings(
         : fallback.lineHeight,
     sidebarWidth:
       typeof raw.sidebarWidth === "number" && Number.isFinite(raw.sidebarWidth)
-        ? Math.min(600, Math.max(200, raw.sidebarWidth))
+        ? Math.min(450, Math.max(250, raw.sidebarWidth))
         : fallback.sidebarWidth,
     showLineNumbers:
       typeof raw.showLineNumbers === "boolean" ? raw.showLineNumbers : fallback.showLineNumbers,
@@ -278,9 +317,10 @@ function formatError(err: unknown): string {
 }
 
 async function ensureDownloaded(set: (partial: Partial<AppState>) => void): Promise<Update | null> {
+  if (import.meta.env.DEV) return null;
   let update = stagedUpdate;
   if (!update) {
-    const found = await check();
+    const found = await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
     if (!found || found.available === false) {
       setStagedUpdate(null, false);
       set({ updateAvailable: null, updatePendingRestart: false });
@@ -358,6 +398,7 @@ export const useStore = create<AppState>()(
       settingsOpen: false,
       projectSearchOpen: false,
       sidebarVisible: true,
+      lastNotifiedVersion: null,
 
       fileLoading: false,
       fileError: null,
@@ -368,8 +409,8 @@ export const useStore = create<AppState>()(
       updateAvailable: null,
       updateProgress: null,
       updatePendingRestart: false,
+      updateUnsupported: false,
       updateError: null,
-      cursor: { line: 1, col: 1 },
       sessionTabs: [],
       sessionActive: null,
       sessionRootPath: null,
@@ -436,7 +477,9 @@ export const useStore = create<AppState>()(
             id: path,
             file,
             previewMode:
-              file.viewerType === "markdown" && get().settings.markdownDefaultMode === "preview",
+              file.viewerType === "markdown"
+                ? get().settings.markdownDefaultMode === "preview"
+                : undefined,
           };
           set((state) => ({
             tabs: [...state.tabs, tab],
@@ -552,7 +595,6 @@ export const useStore = create<AppState>()(
       setSettingsOpen: (open: boolean) => set({ settingsOpen: open }),
       setProjectSearchOpen: (open: boolean) => set({ projectSearchOpen: open }),
       toggleSidebar: () => set((state) => ({ sidebarVisible: !state.sidebarVisible })),
-      setSidebarVisible: (visible: boolean) => set({ sidebarVisible: visible }),
 
       reloadFile: async (tabId: string) => {
         const tab = get().tabs.find((t) => t.id === tabId);
@@ -720,32 +762,48 @@ export const useStore = create<AppState>()(
             nextActive = `${toPrefix}${activePosix.slice(fromPrefix.length)}`;
           }
 
-          set((state) => ({
-            tabs: state.tabs.map((t) => {
-              const tp = toPosix(t.file.path);
-              if (tp === posix) {
-                return { ...t, id: to, file: { ...t.file, path: to, name: basename(to) } };
-              }
-              if (tp.startsWith(fromPrefix)) {
-                const nextPath = `${toPrefix}${tp.slice(fromPrefix.length)}`;
-                return {
-                  ...t,
-                  id: nextPath,
-                  file: { ...t.file, path: nextPath, name: basename(nextPath) },
-                };
-              }
-              return t;
-            }),
-            activeTabId: nextActive,
-            expandedDirs: new Set(
-              Array.from(state.expandedDirs).map((p) => {
-                const pp = toPosix(p);
-                if (pp === posix) return to;
-                if (pp.startsWith(fromPrefix)) return `${toPrefix}${pp.slice(fromPrefix.length)}`;
-                return p;
+          set((state) => {
+            const mdPreview = state.settings.markdownDefaultMode === "preview";
+            const isRenamedMatch = (p: string) => {
+              const np = toPosix(p);
+              return np === posix || np.startsWith(fromPrefix);
+            };
+            return {
+              tabs: state.tabs.map((t) => {
+                const tp = toPosix(t.file.path);
+                if (tp === posix) {
+                  const file = withUpdatedPath(t.file, to);
+                  const previewMode =
+                    file.viewerType === t.file.viewerType
+                      ? t.previewMode
+                      : file.viewerType === "markdown"
+                        ? mdPreview
+                        : undefined;
+                  return { ...t, id: to, file, previewMode };
+                }
+                if (tp.startsWith(fromPrefix)) {
+                  const nextPath = `${toPrefix}${tp.slice(fromPrefix.length)}`;
+                  return {
+                    ...t,
+                    id: nextPath,
+                    file: { ...t.file, path: nextPath, name: basename(nextPath) },
+                  };
+                }
+                return t;
               }),
-            ),
-          }));
+              activeTabId: nextActive,
+              changedFiles: filterOutPaths(state.changedFiles, isRenamedMatch),
+              missingFiles: filterOutPaths(state.missingFiles, isRenamedMatch),
+              expandedDirs: new Set(
+                Array.from(state.expandedDirs).map((p) => {
+                  const pp = toPosix(p);
+                  if (pp === posix) return to;
+                  if (pp.startsWith(fromPrefix)) return `${toPrefix}${pp.slice(fromPrefix.length)}`;
+                  return p;
+                }),
+              ),
+            };
+          });
           selfWrites.delete(toPosix(from));
           await get().refreshTree();
         } catch (e) {
@@ -855,21 +913,36 @@ export const useStore = create<AppState>()(
           await writeTextFile(nextPath, contents);
           await grantAssetScope(nextPath, false).catch(() => {});
           stopFileWatch(tab.file.path).catch(() => {});
-          const file = {
-            ...tab.file,
-            path: nextPath,
-            name: basename(nextPath),
+          const file = withUpdatedPath(tab.file, nextPath, {
             content: contents,
             size: new Blob([contents]).size,
             lossy: false,
-          };
-          set((state) => ({
-            tabs: state.tabs.map((t) =>
-              t.id === tabId ? { ...t, id: nextPath, file, draft: undefined } : t,
-            ),
-            activeTabId: state.activeTabId === tabId ? nextPath : state.activeTabId,
-            fileError: null,
-          }));
+          });
+          set((state) => {
+            const mdPreview = state.settings.markdownDefaultMode === "preview";
+            const oldPosix = toPosix(tab.file.path);
+            const newPosix = toPosix(nextPath);
+            const isAffected = (p: string) => {
+              const np = toPosix(p);
+              return np === oldPosix || np === newPosix;
+            };
+            return {
+              tabs: state.tabs.map((t) => {
+                if (t.id !== tabId) return t;
+                const previewMode =
+                  file.viewerType === t.file.viewerType
+                    ? t.previewMode
+                    : file.viewerType === "markdown"
+                      ? mdPreview
+                      : undefined;
+                return { ...t, id: nextPath, file, draft: undefined, previewMode };
+              }),
+              activeTabId: state.activeTabId === tabId ? nextPath : state.activeTabId,
+              changedFiles: filterOutPaths(state.changedFiles, isAffected),
+              missingFiles: filterOutPaths(state.missingFiles, isAffected),
+              fileError: null,
+            };
+          });
           get().addRecent({ path: nextPath, name: file.name, isDir: false, openedAt: Date.now() });
           try {
             await startFileWatch(nextPath);
@@ -929,24 +1002,36 @@ export const useStore = create<AppState>()(
       },
 
       checkForUpdates: async () => {
-        if (!isTauri()) return false;
-        if (stagedUpdate && get().updateAvailable) return true;
-        const update = await check();
-        if (!update || update.available === false) {
-          setStagedUpdate(null, false);
-          set({ updateAvailable: null, updatePendingRestart: false });
+        if (!isTauri() || (!import.meta.env.DEV && !(await supportsInAppUpdates()))) {
+          set({ updateUnsupported: true, updateError: null });
           return false;
         }
-        setStagedUpdate(update, false);
-        set({ updateAvailable: update.version, updateError: null });
+        if (stagedUpdate && get().updateAvailable) return true;
+        const update = await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
+        if (!update || update.available === false) {
+          setStagedUpdate(null, false);
+          set({ updateAvailable: null, updatePendingRestart: false, updateUnsupported: false });
+          return false;
+        }
+        if (import.meta.env.DEV) {
+          // A dev build can inspect available releases without staging an installer.
+          await update.close().catch(() => {});
+        } else {
+          setStagedUpdate(update, false);
+        }
+        set({ updateAvailable: update.version, updateError: null, updateUnsupported: false });
         return true;
       },
 
       downloadUpdate: async () => {
-        if (!isTauri() || updateInFlight) return;
+        if (!isTauri() || import.meta.env.DEV || updateInFlight) return;
         updateInFlight = true;
         try {
-          set({ updateError: null });
+          if (!(await supportsInAppUpdates())) {
+            set({ updateUnsupported: true, updateError: null });
+            return;
+          }
+          set({ updateError: null, updateUnsupported: false });
           await ensureDownloaded(set);
         } catch (e) {
           if (!stagedDownloaded) setStagedUpdate(null, false);
@@ -957,7 +1042,7 @@ export const useStore = create<AppState>()(
       },
 
       installUpdate: async () => {
-        if (!isTauri() || updateInFlight) return;
+        if (!isTauri() || import.meta.env.DEV || updateInFlight) return;
         updateInFlight = true;
         try {
           set({ updateError: null });
@@ -986,7 +1071,7 @@ export const useStore = create<AppState>()(
         await exit(0);
       },
 
-      setCursor: (line, col) => set({ cursor: { line, col } }),
+      setLastNotifiedVersion: (version) => set({ lastNotifiedVersion: version }),
 
       updateSettings: (partial: Partial<AppSettings>) =>
         set((state) => ({ settings: { ...state.settings, ...partial } })),
@@ -1052,8 +1137,13 @@ export const useStore = create<AppState>()(
           typeof p.settings === "object" && p.settings !== null
             ? (p.settings as Partial<Record<keyof AppSettings, unknown>>)
             : undefined;
+        const lastNotifiedVersion =
+          typeof p.lastNotifiedVersion === "string" || p.lastNotifiedVersion === null
+            ? p.lastNotifiedVersion
+            : current.lastNotifiedVersion;
         return {
           ...current,
+          lastNotifiedVersion,
           sessionTabs: Array.isArray(p.sessionTabs)
             ? p.sessionTabs.filter((t): t is string => typeof t === "string").map(toPosix)
             : current.sessionTabs,
@@ -1067,6 +1157,7 @@ export const useStore = create<AppState>()(
       partialize: (state) => ({
         recents: state.recents,
         settings: state.settings,
+        lastNotifiedVersion: state.lastNotifiedVersion,
         sessionTabs: state.tabs.map((t) => t.file.path),
         sessionActive: state.activeTabId,
         sessionRootPath: state.workspace.rootPath,

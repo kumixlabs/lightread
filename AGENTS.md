@@ -29,10 +29,10 @@
 - **State Management**:
   - Zustand store at `src/stores/app-store.ts` persisted under `STORAGE_KEY = "lightread-store"`.
   - Use validated deep `merge` (`sanitizeSettings`) for `settings` so newly added keys keep defaults and unknown persisted values (`theme`/`locale`/`codeTheme`) safely fall back.
-  - Persisted in store: `settings`, `recents`, `sessionRootPath`, `sessionTabs`, `sessionActive`.
+  - Persisted in store: `settings`, `recents`, `lastNotifiedVersion`, `sessionRootPath`, `sessionTabs`, `sessionActive`.
   - Dual-write persistence: Synchronous `localStorage` for instant zero-flicker startup + Rust async disk write to OS config directory.
 - **Updater (`@tauri-apps/plugin-updater`)**:
-  - Background check + `downloadUpdate()` runs automatically on launch (`updatePendingRestart = true`), while `install()` -> `relaunch()` runs ONLY when the user manually clicks **Restart to update** in `Toolbar`, `StatusBar`, or `SettingsDialog` (and enforces the unsaved-tab guard). Never call `downloadAndInstall()`.
+  - Background check + `downloadUpdate()` runs automatically on launch (`updatePendingRestart = true`), while `install()` -> `relaunch()` runs ONLY when the user manually clicks **Restart to update** in `TitleBar` or `SettingsDialog` (and enforces the unsaved-tab guard). Never call `downloadAndInstall()`.
 - **Config Directory**: `%APPDATA%\lightread\` (Windows) or `~/.config/lightread/` (macOS/Linux).
   - Folder name is lowercase `lightread` (backward compatible: checks `LightRead` and bundle ID `com.lightread.app` on read).
   - `config.json`: App store state (settings, recents, session).
@@ -42,13 +42,14 @@
   - `window_state.rs`: Window geometry tracking, auto-save on resize/move (debounced), flush on close/exit, multi-monitor bounds validation, startup restore, and reset.
   - `watchers.rs`: Recursive workspace filesystem watcher and single-file watcher using `notify-debouncer-mini`.
   - `search.rs`: Non-blocking project search (`tauri::async_runtime::spawn_blocking`) with symlink cycle guard (`HashSet<PathBuf>`).
-  - `lib.rs`: Tauri builder, plugin registrations, invoke handler setup, single-instance enforcement, and window lifecycle hooks.
+  - `snap_layout.rs`: Win32 caption Snap Layout hit-testing for the frameless Windows shell.
+  - `lib.rs`: Tauri builder, plugin registrations, invoke handler setup, single-instance enforcement, updater eligibility check, and window lifecycle hooks.
 - **Frontend Architecture (`src/`)**:
-  - `components/layout/`: `AppShell`, `Sidebar`, `Toolbar`, `StatusBar`, `WelcomeScreen`.
+  - `components/layout/`: `AppShell`, `TitleBar` (app branding, sidebar toggle, theme cycle, utility menu, update CTA, and Windows window controls), `Sidebar`, `WelcomeScreen`.
   - `components/explorer/`: Custom recursive `FileTree` and `FileTreeNode` (lazy children per folder, inline rename/create inputs, motion animations, context menus). Do NOT replace with generic declarative tree components.
   - `components/tabs/`: `TabBar` (drag-and-drop reordering, middle-click close, context menu, dirty state indicators).
-  - `components/navigation/`: `Toolbar` (with `Restart to update` prompt and Settings button), `QuickOpen` (`Ctrl+P`), `RecentDialog` (`Ctrl+R`), `ProjectSearch` (`Ctrl+Shift+F`), `FindBar` (`Ctrl+F` / `Ctrl+H`), `Breadcrumbs`.
-  - `components/settings/`: `SettingsDialog` (`Ctrl+,`) with language (`en` / `id`), appearance, typography (`fontSize`, `lineHeight`), line numbers, word wrap, auto-refresh, markdown default mode, code theme, update checker, and reset confirmation (`ConfirmDialog`). (Quick theme cycling also lives in `StatusBar`.)
+  - `components/navigation/`: `Toolbar` (`Breadcrumbs`, Open Folder, Open File), `QuickOpen` (`Ctrl+P`), `RecentDialog` (`Ctrl+R`), `ProjectSearch` (`Ctrl+Shift+F`), `FindBar` (`Ctrl+F` / `Ctrl+H`), `Breadcrumbs`.
+  - `components/settings/`: `SettingsDialog` (`Ctrl+,`) and `AboutDialog` — language (`en` / `id`), appearance, typography (`fontSize`, `lineHeight`), line numbers, word wrap, auto-refresh, markdown default mode, code theme, update checker, and reset confirmation (`ConfirmDialog`).
   - `components/viewers/`: Router (`viewer-router.tsx`) dispatching `code`, `markdown`, `text`, `csv`, `html`, `svg`, `image`, `media` (video/audio), and `unsupported`.
   - `lib/file-types/registry.ts`: File extension classification, MIME mapping, and viewer routing.
   - `lib/shiki.ts`: Shared Shiki highlighter singleton with lazy language loading and GitHub themes.

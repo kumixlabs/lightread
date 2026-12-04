@@ -10,10 +10,9 @@ interface SvgViewerProps {
   tabId?: string;
   draft?: string;
   readOnly?: boolean;
-  onCursor?: (line: number, col: number) => void;
 }
 
-export function SvgViewer({ content, tabId, draft, readOnly, onCursor }: SvgViewerProps) {
+export function SvgViewer({ content, tabId, draft, readOnly }: SvgViewerProps) {
   const t = useTranslations("Viewer");
   const settings = useStore((s) => s.settings);
   // Preview/Source mode persists per tab (survives remounts on tab switch).
@@ -82,7 +81,6 @@ export function SvgViewer({ content, tabId, draft, readOnly, onCursor }: SvgView
             tabId={tabId}
             draft={draft}
             readOnly={readOnly}
-            onCursor={onCursor}
           />
         )}
       </div>

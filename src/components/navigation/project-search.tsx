@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogTitle } from "@kumix/ui/ui/dialog";
 import { Input } from "@kumix/ui/ui/input";
 import { ScrollArea } from "@kumix/ui/ui/scroll-area";
 import { type SearchMatch, searchInProject } from "@/lib/tauri-api";
-import { basename } from "@/lib/utils";
+import { relativePath } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
 export function ProjectSearch() {
@@ -25,6 +25,7 @@ export function ProjectSearch() {
   const [searched, setSearched] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const searchSeqRef = useRef(0);
 
   useEffect(() => {
     if (open) {
@@ -37,20 +38,22 @@ export function ProjectSearch() {
   }, [open]);
 
   const doSearch = useCallback(async () => {
+    const seq = ++searchSeqRef.current;
     if (!rootPath || !query.trim()) {
       setResults([]);
       setSearched(true);
+      setLoading(false);
       return;
     }
     setLoading(true);
     setSearched(true);
     try {
       const matches = await searchInProject(rootPath, query, caseSensitive);
-      setResults(matches);
+      if (seq === searchSeqRef.current) setResults(matches);
     } catch {
-      setResults([]);
+      if (seq === searchSeqRef.current) setResults([]);
     } finally {
-      setLoading(false);
+      if (seq === searchSeqRef.current) setLoading(false);
     }
   }, [rootPath, query, caseSensitive]);
 
@@ -157,9 +160,9 @@ export function ProjectSearch() {
               Array.from(grouped.entries()).map(([filePath, matches]) => (
                 <div key={filePath}>
                   <div className="border-border bg-muted/30 flex items-center gap-2 border-b px-4 py-1.5">
-                    <FileText className="text-muted-foreground size-3" />
-                    <span className="text-muted-foreground font-mono text-xs">
-                      {basename(filePath)}
+                    <FileText className="text-muted-foreground size-3 shrink-0" />
+                    <span className="text-muted-foreground truncate font-mono text-xs">
+                      {rootPath ? relativePath(filePath, rootPath) : filePath}
                     </span>
                     <span className="text-muted-foreground/50 text-xs">
                       {matches.length === 1

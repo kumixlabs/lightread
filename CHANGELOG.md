@@ -2,6 +2,25 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## [0.3.2] - 2026-12-04
+
+### Added
+
+- **Frameless title bar & Windows 11 Snap Layouts**: added `TitleBar` (`src/components/layout/title-bar.tsx`) above the shell with draggable caption region, sidebar toggle, theme switcher, utility menu (`App settings`, `Check updates`, `About app`), and native-style window controls on Windows (`src-tauri/tauri.windows.conf.json` + `src-tauri/src/snap_layout.rs`), while preserving native OS frames on macOS/Linux.
+- **About dialog**: added `AboutDialog` (`src/components/settings/about-dialog.tsx`) showing version and release date from `CHANGELOG.md` via `__APP_VERSION_DATE__`.
+- **In-app updater safety & post-update notification**: added `supports_in_app_updates` command gating `.portable` / `-portable.exe` Windows builds, non-AppImage Linux builds, and dev builds; added 15s update check timeout and one-time post-update toast (`Updater.updated`).
+- **Production browser hardening**: suppressed WebView context menu (`Reload`/`Save As`/`Inspect`, preserving inputs and selected text) and browser reload/save/print/devtools shortcuts in packaged desktop builds without interfering with LightRead's `Ctrl+S`, `Ctrl+P`, or `Ctrl+R`.
+
+### Changed
+
+- **Unified Studio shell**: merged the borderless `TitleBar` (`h-10`) and sidebar chrome cleanly above a rounded top-left main panel (`rounded-tl-2xl`), moved the sidebar toggle (`Ctrl+B`) to `TitleBar`, adjusted sidebar width constraints (`min: 250px`, `default: 280px`, `max: 450px`), removed the bottom `StatusBar` and `TabBar` `+` button, switched default `.md` open mode to `preview`, and added synchronized line numbers in `TextEditor`.
+
+### Fixed
+
+- **Modal backdrop & reset behavior**: offset modal overlays below the `h-10` title bar so window controls remain accessible, closed `SettingsDialog` on settings reset, and guarded `MorphSelect` handlers against null clears.
+- **Window state clamping**: clamped restored geometry to `monitor.work_area()` with primary-monitor center fallback, exited fullscreen before resetting geometry, and persisted window state atomically.
+- **Viewer, search & shortcut edge cases**: preserved default Preview mode for `.html`/`.svg`, switched previewable tabs to Source on `ProjectSearch` reveal, refreshed file type on rename/Save-As extension changes, synced `TextEditor` wrapped line-number gutters, added accessible titles on `QuickOpen`/`RecentDialog`, and eliminated post-update toast hydration race conditions.
+
 ## 0.3.1 - 02-12-2026
 
 ### Changed

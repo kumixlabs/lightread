@@ -27,7 +27,6 @@ interface CodeViewerProps {
   tabId?: string;
   draft?: string;
   readOnly?: boolean;
-  onCursor?: (line: number, col: number) => void;
 }
 
 export function CodeViewer({
@@ -41,7 +40,6 @@ export function CodeViewer({
   tabId,
   draft,
   readOnly,
-  onCursor,
 }: CodeViewerProps) {
   const t = useTranslations("Viewer");
   const [highlighter, setHighlighter] = useState<Highlighter | null>(null);
@@ -180,7 +178,7 @@ export function CodeViewer({
           <Eye className="size-3.5" />
           {t("view")}
         </Button>
-        <TextEditor tabId={tabId} content={editContent} onCursor={onCursor} readOnly={readOnly} />
+        <TextEditor tabId={tabId} content={editContent} readOnly={readOnly} />
       </div>
     );
   }
@@ -211,7 +209,7 @@ export function CodeViewer({
         data-viewer-content
       >
         <pre
-          className="min-w-full py-3 font-mono leading-[1.65]"
+          className="min-w-full py-4 font-mono"
           style={{ fontSize: `${fontSize}px`, lineHeight }}
         >
           <code className="block">
@@ -223,6 +221,7 @@ export function CodeViewer({
                 <span
                   className={cn(
                     "code-line-content flex-1 pr-4",
+                    !showLineNumbers && "pl-4",
                     wordWrap ? "wrap-break-word whitespace-pre-wrap" : "whitespace-pre",
                   )}
                   // biome-ignore lint/security/noDangerouslySetInnerHtml: HTML pre-sanitized by syntax highlighter

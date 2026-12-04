@@ -1,12 +1,12 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { openPath as openExternal } from "@tauri-apps/plugin-opener";
+import { openPath as openExternal, openUrl as openExternalUrl } from "@tauri-apps/plugin-opener";
 
 import { detectFileType } from "@/lib/file-types/registry";
 import { basename, extname } from "@/lib/utils";
 import type { FileNode, LoadedFile } from "@/types";
 
-export interface RustFileEntry {
+interface RustFileEntry {
   name: string;
   path: string;
   is_dir: boolean;
@@ -130,12 +130,12 @@ export async function pickFolder(): Promise<string | null> {
   return typeof result === "string" ? result : null;
 }
 
-export async function openInDefaultApp(path: string): Promise<void> {
-  await openExternal(path);
-}
-
-export function getFileUrl(path: string): string {
-  return convertFileSrc(path);
+export async function openInDefaultApp(target: string): Promise<void> {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target) && !/^[a-z]:[\\/]/i.test(target)) {
+    await openExternalUrl(target);
+    return;
+  }
+  await openExternal(target);
 }
 
 export const isTauri = (): boolean =>
@@ -149,9 +149,26 @@ export async function writeAppConfig(content: string): Promise<void> {
   return invoke<void>("write_app_config", { content });
 }
 
+export async function supportsInAppUpdates(): Promise<boolean> {
+  if (!isTauri()) return false;
+  return invoke<boolean>("supports_in_app_updates").catch(() => false);
+}
+
 export async function resetWindowState(): Promise<void> {
   if (!isTauri()) return;
   return invoke<void>("reset_window_state");
+}
+
+/** Sync the custom maximize button's physical client rect with the Win32
+ * Snap Layout hit-test overlay (no-op on non-Windows hosts and plain browsers). */
+export async function setMaximizeButtonRect(rect: {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}): Promise<void> {
+  if (!isTauri()) return;
+  await invoke<void>("set_maximize_button_rect", { rect }).catch(() => {});
 }
 
 export async function loadFile(path: string): Promise<LoadedFile> {

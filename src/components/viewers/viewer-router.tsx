@@ -51,6 +51,19 @@ class ViewerErrorBoundary extends Component<{ children: ReactNode }, { error: Er
   }
 }
 
+function lineStartOffset(text: string, line: number): number {
+  if (line <= 1) return 0;
+  let current = 1;
+  let idx = 0;
+  while (current < line) {
+    const next = text.indexOf("\n", idx);
+    if (next === -1) return text.length;
+    idx = next + 1;
+    current++;
+  }
+  return idx;
+}
+
 export function ViewerRouter() {
   const t = useTranslations("Viewer");
   const activeTabId = useStore((s) => s.activeTabId);
@@ -64,8 +77,9 @@ export function ViewerRouter() {
   const clearFileChanged = useStore((s) => s.clearFileChanged);
   const closeTab = useStore((s) => s.closeTab);
   const clearMissing = useStore((s) => s.clearMissing);
-  const setCursor = useStore((s) => s.setCursor);
+  const setPreviewMode = useStore((s) => s.setPreviewMode);
   const findOpen = useStore((s) => s.findOpen);
+  const projectSearchOpen = useStore((s) => s.projectSearchOpen);
   const pendingReveal = useStore((s) => s.pendingReveal);
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
@@ -99,34 +113,94 @@ export function ViewerRouter() {
           if (!media.paused) media.pause();
         });
       });
-      if (findOpen) return;
+      if (findOpen || projectSearchOpen || useStore.getState().pendingReveal) return;
       const wrap = document.querySelector(`[data-tab="${CSS.escape(id)}"]`);
-      wrap?.querySelector("textarea")?.focus();
+      wrap?.querySelector("textarea")?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(raf);
-  }, [activeTabId, findOpen]);
+  }, [activeTabId, findOpen, projectSearchOpen]);
 
-  // Project-search jump: scroll the active viewer to a line.
+  // Project-search jump: scroll the active viewer to a line once mounted, loaded,
+  // and modal-closed (switching previewable tabs to Source, moving caret so
+  // subsequent focus never snaps back to line 1).
   useEffect(() => {
-    if (!pendingReveal || !activeTabId) return;
+    if (!pendingReveal || !activeTabId || fileLoading || projectSearchOpen) return;
+    if (!mounted.has(activeTabId)) return;
     if (toPosix(pendingReveal.path) !== toPosix(activeTabId)) return;
-    useStore.setState({ pendingReveal: null });
+    if (
+      activeTab &&
+      (activeTab.file.viewerType === "markdown" ||
+        activeTab.file.viewerType === "html" ||
+        activeTab.file.viewerType === "svg") &&
+      activeTab.previewMode !== false
+    ) {
+      setPreviewMode(activeTabId, false);
+      return;
+    }
+
     const { line } = pendingReveal;
     const id = activeTabId;
-    requestAnimationFrame(() => {
+    let cancelled = false;
+    let raf = 0;
+    let observer: MutationObserver | null = null;
+
+    const tryReveal = (): boolean => {
+      if (cancelled) return true;
       const wrap = document.querySelector(`[data-tab="${CSS.escape(id)}"]`);
-      if (!wrap) return;
+      if (!wrap) return false;
       const ta = wrap.querySelector("textarea");
       if (ta) {
+        const offset = lineStartOffset(ta.value, line);
+        ta.setSelectionRange(offset, offset);
+        const gutter = wrap.querySelector<HTMLElement>("[data-gutter]");
+        const gutterRow = gutter?.children[Math.max(0, line - 1)] as HTMLElement | undefined;
         const lh = Number.parseFloat(getComputedStyle(ta).lineHeight) || 20;
-        ta.scrollTop = Math.max(0, (line - 1) * lh + 16 - ta.clientHeight / 3);
-        return;
+        const targetTop = gutterRow
+          ? Math.max(0, gutterRow.offsetTop - ta.clientHeight / 3)
+          : Math.max(0, (line - 1) * lh + 16 - ta.clientHeight / 3);
+        ta.scrollTop = targetTop;
+        if (gutter) gutter.scrollTop = ta.scrollTop;
+        ta.focus({ preventScroll: true });
+        useStore.setState({ pendingReveal: null });
+        return true;
       }
-      wrap.querySelectorAll<HTMLElement>(".code-line")[line - 1]?.scrollIntoView({
-        block: "center",
+      const codeLines = wrap.querySelectorAll<HTMLElement>(".code-line");
+      if (codeLines.length > 0) {
+        const target = codeLines[Math.min(Math.max(0, line - 1), codeLines.length - 1)];
+        target?.scrollIntoView({ block: "center" });
+        useStore.setState({ pendingReveal: null });
+        return true;
+      }
+      return false;
+    };
+
+    raf = requestAnimationFrame(() => {
+      if (cancelled || tryReveal()) return;
+      const wrap = document.querySelector(`[data-tab="${CSS.escape(id)}"]`);
+      if (!wrap) return;
+      observer = new MutationObserver(() => {
+        if (tryReveal()) {
+          observer?.disconnect();
+          observer = null;
+        }
       });
+      observer.observe(wrap, { childList: true, subtree: true });
     });
-  }, [pendingReveal, activeTabId]);
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      observer?.disconnect();
+    };
+  }, [
+    pendingReveal,
+    activeTabId,
+    activeTab,
+    fileLoading,
+    projectSearchOpen,
+    mounted,
+    setPreviewMode,
+  ]);
 
   if (fileLoading) {
     return (
@@ -178,7 +252,6 @@ export function ViewerRouter() {
             tabId={tab.id}
             content={tab.draft ?? file.content}
             readOnly={!!file.truncated || !!file.lossy}
-            onCursor={tab.id === activeTabId ? setCursor : undefined}
           />
         );
       case "code":
@@ -194,7 +267,6 @@ export function ViewerRouter() {
             tabId={tab.id}
             draft={tab.draft}
             readOnly={!!file.truncated || !!file.lossy}
-            onCursor={tab.id === activeTabId ? setCursor : undefined}
           />
         );
       case "html":
@@ -204,7 +276,6 @@ export function ViewerRouter() {
             tabId={tab.id}
             draft={tab.draft}
             readOnly={!!file.truncated || !!file.lossy}
-            onCursor={tab.id === activeTabId ? setCursor : undefined}
           />
         );
       case "svg":
@@ -214,7 +285,6 @@ export function ViewerRouter() {
             tabId={tab.id}
             draft={tab.draft}
             readOnly={!!file.truncated || !!file.lossy}
-            onCursor={tab.id === activeTabId ? setCursor : undefined}
           />
         );
       case "csv":
@@ -225,7 +295,6 @@ export function ViewerRouter() {
             draft={tab.draft}
             fontSize={settings.fontSize}
             readOnly={!!file.truncated || !!file.lossy}
-            onCursor={tab.id === activeTabId ? setCursor : undefined}
           />
         );
       case "image":

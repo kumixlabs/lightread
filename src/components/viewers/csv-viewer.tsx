@@ -12,10 +12,9 @@ interface CsvViewerProps {
   draft?: string;
   fontSize: number;
   readOnly?: boolean;
-  onCursor?: (line: number, col: number) => void;
 }
 
-export function CsvViewer({ content, tabId, draft, fontSize, readOnly, onCursor }: CsvViewerProps) {
+export function CsvViewer({ content, tabId, draft, fontSize, readOnly }: CsvViewerProps) {
   const t = useTranslations("Viewer");
   const [mode, setMode] = useState<"table" | "source">("table");
   const effective = draft ?? content;
@@ -64,7 +63,7 @@ export function CsvViewer({ content, tabId, draft, fontSize, readOnly, onCursor 
         </div>
       )}
       {mode === "source" && tabId ? (
-        <TextEditor tabId={tabId} content={effective} onCursor={onCursor} readOnly={readOnly} />
+        <TextEditor tabId={tabId} content={effective} readOnly={readOnly} />
       ) : (
         <div className="h-full overflow-auto p-4" data-viewer-content>
           <table className="w-max border-collapse text-left" style={{ fontSize }}>

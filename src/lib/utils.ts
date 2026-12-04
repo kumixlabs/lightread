@@ -33,10 +33,6 @@ export function formatBytes(bytes: number): string {
   return `${parseFloat((bytes / k ** i).toFixed(2))} ${sizes[i]}`;
 }
 
-export function formatNumber(n: number): string {
-  return n.toLocaleString();
-}
-
 export function basename(path: string): string {
   const parts = path.replace(/\\/g, "/").split("/");
   return parts[parts.length - 1] || path;
@@ -66,10 +62,6 @@ export function relativePath(fullPath: string, basePath: string): string {
   }
   if (normalizedFull === normalizedBase) return "";
   return fullPath;
-}
-
-export function joinPath(base: string, relative: string): string {
-  return `${base.replace(/\\/g, "/").replace(/\/$/, "")}/${relative}`;
 }
 
 /**

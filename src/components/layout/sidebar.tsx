@@ -4,7 +4,6 @@ import { ChevronsDownUp, FolderOpen, FolderX, Search, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kumix/ui/motion/tooltip";
-import { Badge } from "@kumix/ui/reui/badge";
 import { Button } from "@kumix/ui/ui/button";
 import { Input } from "@kumix/ui/ui/input";
 import { ScrollArea } from "@kumix/ui/ui/scroll-area";
@@ -16,7 +15,6 @@ const lr = () => window.__lightread;
 
 export function Sidebar() {
   const t = useTranslations("Sidebar");
-  const appT = useTranslations("App");
   const rootPath = useStore((s) => s.workspace.rootPath);
   const fileSearch = useStore((s) => s.fileSearch);
   const setFileSearch = useStore((s) => s.setFileSearch);
@@ -26,26 +24,10 @@ export function Sidebar() {
   const hasFolder = !!rootPath;
 
   return (
-    <div className="bg-sidebar text-sidebar-foreground flex h-full flex-col">
-      <div className="border-sidebar-border flex h-11 shrink-0 items-center gap-2 border-b px-2.5">
-        <img
-          src="/logo.png"
-          alt={appT("name")}
-          className="size-6 shrink-0 select-none"
-          draggable={false}
-        />
-        <span className="truncate text-sm font-semibold">
-          Light<span className="text-primary">Read</span>
-        </span>
-        <span className="flex-1" />
-        <Badge variant="secondary" size="xs" className="px-1.5 text-[10px]">
-          v{__APP_VERSION__}
-        </Badge>
-      </div>
-
+    <div className="text-sidebar-foreground flex h-full flex-col bg-transparent">
       {hasFolder && (
-        <div className="border-sidebar-border flex items-center gap-1 border-b px-2.5 py-2">
-          <div className="relative flex-1">
+        <div className="flex items-center gap-1 px-2.5 py-2">
+          <div className="relative min-w-0 flex-1">
             <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
             <Input
               ref={searchInputRef}
@@ -59,7 +41,7 @@ export function Sidebar() {
               }}
               placeholder={t("searchPlaceholder")}
               className={cn(
-                "border-sidebar-border bg-background/50 h-8 pl-8 text-xs",
+                "border-sidebar-border bg-background/70 dark:bg-background/50 h-8 pl-8 text-xs",
                 fileSearch ? "pr-7" : "pr-2",
               )}
             />

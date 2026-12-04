@@ -14,7 +14,7 @@ import {
 } from "@kumix/ui/ui/dialog";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@kumix/ui/ui/resizable";
 import { Sidebar } from "@/components/layout/sidebar";
-import { StatusBar } from "@/components/layout/status-bar";
+import { TitleBar } from "@/components/layout/title-bar";
 import { WelcomeScreen } from "@/components/layout/welcome-screen";
 import { FindBar } from "@/components/navigation/find-bar";
 import { ProjectSearch } from "@/components/navigation/project-search";
@@ -72,7 +72,7 @@ function SidebarPane({
   onResize: (px: number) => void;
 }) {
   const panelRef = useRef<PanelImperativeHandle | null>(null);
-  const clampedWidth = Math.min(600, Math.max(200, width || 260));
+  const clampedWidth = Math.min(450, Math.max(250, width || 280));
   const reduceMotion = useReducedMotion() ?? false;
   const prevVisibleRef = useRef(visible);
   const [animating, setAnimating] = useState(false);
@@ -130,8 +130,8 @@ function SidebarPane({
       <ResizablePanel
         panelRef={panelRef}
         defaultSize={visible ? clampedWidth : 0}
-        minSize={allowZero ? 0 : 200}
-        maxSize={600}
+        minSize={allowZero ? 0 : 250}
+        maxSize={450}
         groupResizeBehavior="preserve-pixel-size"
         className="overflow-hidden"
       >
@@ -154,15 +154,15 @@ function SidebarPane({
       <ResizableHandle
         disabled={!visible || isTransitioning}
         className={cn(
-          "transition-opacity duration-200",
-          !visible && !isTransitioning && "pointer-events-none w-0 opacity-0 after:hidden",
+          "z-10 w-0 bg-transparent transition-opacity duration-200 after:w-2",
+          (!visible || isTransitioning) && "pointer-events-none opacity-0 after:hidden",
         )}
       />
       <ResizablePanel>
-        <div className="bg-background flex h-full flex-col">
+        <main className="border-border bg-background flex h-full flex-col overflow-hidden rounded-tl-2xl border-t border-l">
           <Toolbar />
           <TabsAndMain />
-        </div>
+        </main>
       </ResizablePanel>
     </ResizablePanelGroup>
   );
@@ -179,7 +179,6 @@ function TabsAndMain() {
         {findOpen && activeTabId && <FindBar />}
         {activeTabId ? <ViewerRouter /> : <WelcomeScreen />}
       </div>
-      <StatusBar />
     </>
   );
 }
@@ -199,11 +198,16 @@ export function AppShell() {
       <SettingsDialog />
       {projectSearchOpen && <ProjectSearch />}
       <UnsavedChangesDialog />
-      <SidebarPane
-        visible={sidebarVisible}
-        width={sidebarWidth}
-        onResize={(px) => updateSettings({ sidebarWidth: px })}
-      />
+      <div className="bg-muted/60 dark:bg-sidebar text-foreground flex h-full w-full flex-col overflow-hidden">
+        <TitleBar />
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <SidebarPane
+            visible={sidebarVisible}
+            width={sidebarWidth}
+            onResize={(px) => updateSettings({ sidebarWidth: px })}
+          />
+        </div>
+      </div>
     </>
   );
 }

@@ -29,7 +29,9 @@ if (typeof window === "undefined" || !globalThis.localStorage) {
 
 let writeTextFileImpl = async (_path: string, _contents: string): Promise<void> => {};
 let pickSavePathImpl = async (): Promise<string | null> => null;
+let loadFileImpl = (path: string): LoadedFile => makeFile(path);
 let isTauriVal = false;
+let supportsInAppUpdatesVal = true;
 let checkImpl: () => Promise<{
   available: boolean;
   version: string;
@@ -75,12 +77,12 @@ mock.module("@/lib/tauri-api", () => ({
   pickSavePath: () => pickSavePathImpl(),
   pickFolder: async () => null,
   openInDefaultApp: async () => {},
-  getFileUrl: (path: string) => path,
   isTauri: () => isTauriVal,
+  supportsInAppUpdates: async () => supportsInAppUpdatesVal,
   readAppConfig: async () => null,
   writeAppConfig: async () => {},
   resetWindowState: async () => {},
-  loadFile: async (path: string) => makeFile(path),
+  loadFile: async (path: string) => loadFileImpl(path),
 }));
 
 const { DEFAULT_SETTINGS, DIRTY_UPDATE_ERROR, useStore } = await import("./app-store");
@@ -114,6 +116,7 @@ describe("app-store save, close, and watcher invariants", () => {
   beforeEach(async () => {
     writeTextFileImpl = async () => {};
     pickSavePathImpl = async () => null;
+    loadFileImpl = (path: string) => makeFile(path);
     isTauriVal = false;
     checkImpl = async () => null;
     relaunchImpl = async () => {};
@@ -245,11 +248,28 @@ describe("app-store save, close, and watcher invariants", () => {
 
     const staleEphemeral = {
       settingsOpen: true,
+      lastNotifiedVersion: "0.3.1",
       settings: { theme: "dark" },
     } as unknown as Parameters<typeof merge>[0];
     const mergedStale = merge(staleEphemeral, useStore.getState());
     expect(mergedStale.settingsOpen).toBe(false);
+    expect(mergedStale.lastNotifiedVersion).toBe("0.3.1");
     expect(mergedStale.settings.theme).toBe("dark");
+
+    const invalidNotified = {
+      lastNotifiedVersion: 123,
+      settings: { theme: "dark" },
+    } as unknown as Parameters<typeof merge>[0];
+    expect(merge(invalidNotified, useStore.getState()).lastNotifiedVersion).toBeNull();
+  });
+
+  it("marks updateUnsupported when in-app updates are unavailable", async () => {
+    isTauriVal = true;
+    supportsInAppUpdatesVal = false;
+    useStore.setState({ updateAvailable: null, updateUnsupported: false });
+    expect(await useStore.getState().checkForUpdates()).toBe(false);
+    expect(useStore.getState().updateUnsupported).toBe(true);
+    supportsInAppUpdatesVal = true;
   });
 
   it("downloads update in background without auto-installing, holds dirty tabs, then installs on manual click", async () => {
@@ -342,5 +362,46 @@ describe("app-store save, close, and watcher invariants", () => {
     expect(downloads).toBe(1);
     expect(installs).toBe(0);
     expect(useStore.getState().updatePendingRestart).toBe(true);
+  });
+
+  it("initializes previewMode undefined for html/svg and respects markdownDefaultMode for markdown", async () => {
+    loadFileImpl = (path: string) => {
+      if (path.endsWith(".html")) return makeFile(path, { viewerType: "html", category: "html" });
+      if (path.endsWith(".svg")) return makeFile(path, { viewerType: "svg", category: "svg" });
+      if (path.endsWith(".md")) {
+        return makeFile(path, {
+          viewerType: "markdown",
+          category: "document",
+          language: "markdown",
+        });
+      }
+      return makeFile(path);
+    };
+
+    await useStore.getState().openFile("D:/ws/index.html", { recordRecent: false });
+    await useStore.getState().openFile("D:/ws/icon.svg", { recordRecent: false });
+    await useStore.getState().openFile("D:/ws/readme.md", { recordRecent: false });
+
+    const tabs = useStore.getState().tabs;
+    expect(tabs.find((t) => t.id === "D:/ws/index.html")?.previewMode).toBeUndefined();
+    expect(tabs.find((t) => t.id === "D:/ws/icon.svg")?.previewMode).toBeUndefined();
+    expect(tabs.find((t) => t.id === "D:/ws/readme.md")?.previewMode).toBe(true);
+  });
+
+  it("refreshes viewerType and clears stale flags on saveTabAs extension change", async () => {
+    pickSavePathImpl = async () => "D:/ws/notes.md";
+    seedTab({
+      id: "D:/ws/notes.txt",
+      file: makeFile("D:/ws/notes.txt"),
+      draft: "# Title",
+    });
+    useStore.getState().markFileChanged("D:/ws/notes.txt");
+
+    await useStore.getState().saveTabAs("D:/ws/notes.txt");
+    const savedTab = useStore.getState().tabs[0];
+    expect(savedTab.id).toBe("D:/ws/notes.md");
+    expect(savedTab.file.viewerType).toBe("markdown");
+    expect(savedTab.previewMode).toBe(true);
+    expect(useStore.getState().changedFiles.has("D:/ws/notes.txt")).toBe(false);
   });
 });

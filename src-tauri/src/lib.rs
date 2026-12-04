@@ -1,9 +1,47 @@
 mod filesystem;
 mod search;
+mod snap_layout;
 mod watchers;
 mod window_state;
 
 use tauri::{Emitter, Manager};
+
+#[cfg(any(windows, test))]
+fn is_portable_windows_exe(exe: &std::path::Path, pkg_name: &str) -> bool {
+    let has_marker = exe
+        .parent()
+        .map(|dir| dir.join(format!("{pkg_name}.portable")))
+        .is_some_and(|marker| marker.is_file());
+    let has_portable_suffix = exe
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.to_ascii_lowercase().ends_with("-portable.exe"));
+    has_marker || has_portable_suffix
+}
+
+/// Returns whether this build supports in-app updates (disabled in debug, non-AppImage Linux, or `.portable` Windows builds).
+#[tauri::command]
+fn supports_in_app_updates() -> bool {
+    if cfg!(debug_assertions) {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("APPIMAGE").is_none() {
+            return false;
+        }
+    }
+    #[cfg(windows)]
+    {
+        if std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| is_portable_windows_exe(&exe, env!("CARGO_PKG_NAME")))
+        {
+            return false;
+        }
+    }
+    true
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -25,6 +63,7 @@ pub fn run() {
             }
         }))
         .manage(watchers::WatcherState::default())
+        .manage(snap_layout::SnapLayoutState::default())
         .manage(window_state::WindowStateManager::default())
         .setup(|app| {
             let log_builder = tauri_plugin_log::Builder::default().level(log::LevelFilter::Info);
@@ -86,6 +125,8 @@ pub fn run() {
             watchers::stop_file_watch,
             watchers::stop_all_watches,
             search::search_in_project,
+            supports_in_app_updates,
+            snap_layout::set_maximize_button_rect,
             window_state::reset_window_state,
         ])
         .build(tauri::generate_context!())
@@ -122,4 +163,27 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_portable_windows_exe;
+    use std::path::PathBuf;
+
+    #[test]
+    fn test_is_portable_windows_exe_by_suffix_and_marker() {
+        let portable_exe = PathBuf::from("C:/Downloads/LightRead-0.3.2-windows-x64-portable.exe");
+        assert!(is_portable_windows_exe(&portable_exe, "lightread"));
+
+        let temp_dir = std::env::temp_dir().join("lightread_portable_test");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let installed_exe = temp_dir.join("lightread.exe");
+        std::fs::write(&installed_exe, b"").unwrap();
+        assert!(!is_portable_windows_exe(&installed_exe, "lightread"));
+
+        std::fs::write(temp_dir.join("lightread.portable"), b"").unwrap();
+        assert!(is_portable_windows_exe(&installed_exe, "lightread"));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
 }

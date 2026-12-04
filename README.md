@@ -21,7 +21,7 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 
 ### Editing
 
-- **Notepad-style plain text** for `.md`, `.txt`, `.log`, `.ini`, `.env` and friends — a native textarea, no distractions, full native undo.
+- **Notepad-style plain text** for `.md` source, `.txt`, `.log`, `.ini`, `.env` and friends — a native textarea with optional synchronized line numbers and full native undo.
 - **`Ctrl+S`** save (UTF-8), **`Ctrl+Shift+S`** Save As, dirty indicator (`•`) on tabs, unsaved-change prompts on close/exit.
 - **Find & Replace** (`Ctrl+F` / `Ctrl+H`) with match case and replace-all.
 - **External changes** — auto-reload when clean; Reload/Keep-mine banner when you have unsaved edits. Your input is never lost.
@@ -42,7 +42,6 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 - **Multi-language & theme** — built-in English / Indonesia (`use-intl`) localization, pre-mount dark-mode sync (zero light flash), and root `ErrorBoundary`.
 - **Drag & drop** — drop files or folders directly into the window to open.
 - **Single-instance & associations** — "Open with LightRead" file associations (`.md`, `.txt`, `.log`).
-- **Status bar** — word/char count, line/column, encoding, file size.
 - **Settings reset** — confirmed "Reset to defaults" restoring settings and window geometry.
 
 ## Download
