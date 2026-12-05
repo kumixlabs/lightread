@@ -37,6 +37,7 @@ export function RecentDialog() {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -90,10 +91,17 @@ export function RecentDialog() {
     [removeRecent, allItems.length],
   );
 
+  useEffect(() => {
+    if (!open) return;
+    listRef.current
+      ?.querySelector(`[data-index="${selectedIndex}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [selectedIndex, open]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIndex((i) => Math.min(i + 1, allItems.length - 1));
+      setSelectedIndex((i) => (allItems.length === 0 ? 0 : Math.min(i + 1, allItems.length - 1)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSelectedIndex((i) => Math.max(i - 1, 0));
@@ -116,6 +124,7 @@ export function RecentDialog() {
     return (
       <div
         key={item.path}
+        data-index={globalIdx}
         onMouseEnter={() => setSelectedIndex(globalIdx)}
         className={cn(
           "group flex w-full items-center justify-between rounded-lg pr-2 transition-colors",
@@ -139,8 +148,9 @@ export function RecentDialog() {
         <button
           type="button"
           title={t("removeFromRecents")}
+          aria-label={t("removeFromRecents")}
           onClick={(e) => handleRemove(e, item.path)}
-          className="text-muted-foreground hover:bg-background/80 hover:text-foreground rounded p-1 opacity-0 transition-opacity group-hover:opacity-100"
+          className="text-muted-foreground hover:bg-background/80 hover:text-foreground rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
         >
           <X className="size-3.5" />
         </button>
@@ -163,7 +173,7 @@ export function RecentDialog() {
             className="h-6 border-0 px-0 text-base shadow-none focus-visible:ring-0"
           />
         </div>
-        <div className="max-h-120 overflow-y-auto p-2">
+        <div ref={listRef} className="max-h-120 overflow-y-auto p-2">
           {allItems.length === 0 ? (
             <div className="text-muted-foreground px-4 py-8 text-center text-sm">
               {t("noMatches")}

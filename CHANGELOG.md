@@ -2,6 +2,16 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## [0.3.3] - 2026-12-05
+
+### Fixed
+
+- Restore visibility and raise window focus on launch (`RunEvent::Ready`, `mac-open`, and initial `PageLoadEvent::Finished`) and single-instance activation via `window_state::focus_window` so Windows auto-update restarts always open in front of other windows.
+- Skip overwriting persisted window geometry while fullscreen and align `window_state::get_window_state_path` with `env!("CARGO_PKG_NAME")`.
+- Align `TitleBar` Restart pill width/truncation, `useKeyboardShortcuts` production `F3`/`Ctrl+G` suppression + modal guards (`Ctrl+S`, `Ctrl+Shift+S`, `Ctrl+=/-/0`, `Escape`), `SettingsDialog` `installing` guard, `checkForUpdates` error clearing, and `formatBytes` non-finite/negative guard with `tauri-template`.
+- Harden Markdown external links to `http:` / `https:` / `mailto:` only (`openSafeExternalUrl`), resolve relative single-instance CLI paths against `cwd`, and follow directory symlinks cleanly in `read_directory` and `search_in_project`.
+- Prevent infinite `readDirectory` retry loop on folder expand errors in `FileTreeNode`, guard `FindBar` Replace against read-only preview/view/table surfaces, surface `lossyBanner` in `ViewerRouter`, allow Table/Source toggle in `CsvViewer` even when read-only (`previewMode` persisted per tab), prevent stale `pendingReveal` when `ProjectSearch` open fails, scroll `QuickOpen`/`RecentDialog` keyboard selection into view, add missing `type="button"` / `aria-label` attributes, and fix store/viewer races across `openFolder`, `openFile`, `saveTab`, `saveTabAs`, `reloadFile`, `commitRename` (asset scope), `closeOtherTabs`/`closeAllTabs`, `FileTree` cache, `Shiki` loader, `registry.ts` (`.mk`, `.class`, `.js` dotfiles), `CodeViewer`/`ImageViewer`/`MediaViewer`.
+
 ## [0.3.2] - 2026-12-04
 
 ### Added

@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { TextEditor } from "@/components/viewers/text-editor";
 import { parseCsv } from "@/lib/csv";
 import { cn } from "@/lib/utils";
+import { useStore } from "@/stores/app-store";
 
 interface CsvViewerProps {
   content: string;
@@ -16,7 +17,14 @@ interface CsvViewerProps {
 
 export function CsvViewer({ content, tabId, draft, fontSize, readOnly }: CsvViewerProps) {
   const t = useTranslations("Viewer");
-  const [mode, setMode] = useState<"table" | "source">("table");
+  const previewMode = useStore((s) =>
+    tabId ? (s.tabs.find((t) => t.id === tabId)?.previewMode ?? true) : true,
+  );
+  const setPreviewMode = useStore((s) => s.setPreviewMode);
+  const mode: "table" | "source" = previewMode ? "table" : "source";
+  const setMode = (m: "table" | "source") => {
+    if (tabId) setPreviewMode(tabId, m === "table");
+  };
   const effective = draft ?? content;
 
   const delimiter = useMemo(() => {
@@ -34,9 +42,10 @@ export function CsvViewer({ content, tabId, draft, fontSize, readOnly }: CsvView
 
   return (
     <div className="bg-background flex h-full flex-col">
-      {tabId && !readOnly && (
+      {tabId && (
         <div className="border-border flex items-center gap-1 border-b px-3 py-1.5">
           <button
+            type="button"
             onClick={() => setMode("table")}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
@@ -49,6 +58,7 @@ export function CsvViewer({ content, tabId, draft, fontSize, readOnly }: CsvView
             {t("table")}
           </button>
           <button
+            type="button"
             onClick={() => setMode("source")}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
@@ -65,7 +75,7 @@ export function CsvViewer({ content, tabId, draft, fontSize, readOnly }: CsvView
       {mode === "source" && tabId ? (
         <TextEditor tabId={tabId} content={effective} readOnly={readOnly} />
       ) : (
-        <div className="h-full overflow-auto p-4" data-viewer-content>
+        <div className="min-h-0 flex-1 overflow-auto p-4" data-viewer-content>
           <table className="w-max border-collapse text-left" style={{ fontSize }}>
             {header && (
               <thead className="bg-background sticky top-0 shadow-[0_1px_0_0_var(--border)]">
@@ -95,6 +105,7 @@ export function CsvViewer({ content, tabId, draft, fontSize, readOnly }: CsvView
           </table>
           {body.length > rowLimit && (
             <button
+              type="button"
               onClick={() => setRowLimit((l) => l + 5000)}
               className="border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground mx-auto mt-4 flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs transition-colors"
             >

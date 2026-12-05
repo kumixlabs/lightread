@@ -174,6 +174,7 @@
     "reloadFromDisk": "Reload from disk",
     "keepMine": "Keep mine",
     "truncatedBanner": "Large file — showing first 10 MB only. Read-only.",
+    "lossyBanner": "Non-UTF-8 encoding detected — opened with replacement characters. Read-only.",
     "preview": "Preview",
     "source": "Source",
     "table": "Table",

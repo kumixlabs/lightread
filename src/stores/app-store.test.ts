@@ -404,4 +404,57 @@ describe("app-store save, close, and watcher invariants", () => {
     expect(savedTab.previewMode).toBe(true);
     expect(useStore.getState().changedFiles.has("D:/ws/notes.txt")).toBe(false);
   });
+
+  it("closeOtherTabs drops clean siblings after resolving dirty confirmation", async () => {
+    useStore.setState({
+      tabs: [
+        { id: "D:/ws/a.ts", file: makeFile("D:/ws/a.ts") },
+        { id: "D:/ws/b.ts", file: makeFile("D:/ws/b.ts") },
+        {
+          id: "D:/ws/c.ts",
+          file: makeFile("D:/ws/c.ts", { content: "orig" }),
+          draft: "dirty",
+        },
+      ],
+      activeTabId: "D:/ws/a.ts",
+    });
+
+    useStore.getState().closeOtherTabs("D:/ws/a.ts");
+    expect(useStore.getState().pendingClose?.tabIds).toEqual(["D:/ws/c.ts"]);
+    await useStore.getState().resolvePendingClose("discard");
+    expect(useStore.getState().tabs.map((t) => t.id)).toEqual(["D:/ws/a.ts"]);
+  });
+
+  it("preserves concurrent edits made while saveTab awaits and clears stale watcher flags", async () => {
+    let resolveWrite!: () => void;
+    writeTextFileImpl = async () => {
+      await new Promise<void>((r) => {
+        resolveWrite = r;
+      });
+    };
+    seedTab({
+      id: "D:/ws/concurrent.ts",
+      file: makeFile("D:/ws/concurrent.ts", { content: "v1" }),
+      draft: "v2",
+    });
+    useStore.getState().markFileChanged("D:/ws/concurrent.ts");
+
+    const saving = useStore.getState().saveTab("D:/ws/concurrent.ts");
+    useStore.getState().updateDraft("D:/ws/concurrent.ts", "v3");
+    resolveWrite();
+    expect(await saving).toBe(true);
+
+    const updated = useStore.getState().tabs[0];
+    expect(updated.file.content).toBe("v2");
+    expect(updated.draft).toBe("v3");
+    expect(useStore.getState().changedFiles.size).toBe(0);
+  });
+
+  it("deduplicates concurrent openFile calls for the same path", async () => {
+    await Promise.all([
+      useStore.getState().openFile("D:/ws/same.ts", { recordRecent: false }),
+      useStore.getState().openFile("D:/ws/same.ts", { recordRecent: false }),
+    ]);
+    expect(useStore.getState().tabs.length).toBe(1);
+  });
 });

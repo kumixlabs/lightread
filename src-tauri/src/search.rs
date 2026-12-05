@@ -71,7 +71,7 @@ fn search_dir(
         }
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
-        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let is_dir = path.is_dir();
         // Match the tree: skip ignored directories only — dotfiles (.env,
         // .github, .gitignore) are visible in the tree and stay searchable.
         if is_dir && should_ignore(&name) {

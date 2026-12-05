@@ -2,7 +2,7 @@
 
 **Product:** LightRead\
 **Tagline:** Read. Edit. Preview. Nothing Else.\
-**Status:** Released (`v0.3.1`)\
+**Status:** Released (`v0.3.3`)\
 **Platforms:** Windows, macOS, Linux\
 **Primary Audience:** Anyone who needs to open, read, and lightly edit
 documents without launching a full code editor.
@@ -259,6 +259,8 @@ Opens each file in its own tab, activates the last.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
+│ TitleBar: branding, theme cycler, menu, update CTA, controls │
+├──────────────────────────────────────────────────────────────┤
 │ Toolbar: nav, breadcrumb, find, actions                      │
 ├───────────┬──────────────────────────────────────────────────┤
 │ Sidebar   │ Tabs                                            │
@@ -267,9 +269,7 @@ Opens each file in its own tab, activates the last.
 │  tree,    │ │ - edit surface OR rendered preview           │   │
 │  filter)  │ │ - or highlighted/media/unsupported viewer    │   │
 │           │ └────────────────────────────────────────────┘   │
-├───────────┴──────────────────────────────────────────────────┤
-│ Status bar: path, size, lines, words/chars, cursor, encoding │
-└──────────────────────────────────────────────────────────────┘
+└───────────┴──────────────────────────────────────────────────┘
 ```
 
 -   Sidebar collapsible (`Ctrl+B`).
@@ -282,7 +282,7 @@ Opens each file in its own tab, activates the last.
 ## 11.1 Requirements
 
 -   Collapsible tree, lazily loaded (depth-limited reads).
--   Directories sorted before files, alphabetical.
+-   Directories sorted before files, natural numeric order (`natural_cmp`).
 -   Filter box filters the tree by name.
 -   Ignore well-known heavy directories (`.git`, `node_modules`,
     `target`, `dist`, etc.).
@@ -382,6 +382,12 @@ Sandboxed preview (`sandbox=""` iframe, no scripts) ↔ Source
 Binary/unknown files show metadata (name, size) and an
 **Open Externally** button.
 
+## 13.9 Audio / Video (Media)
+
+Audio and video files (`MP3`, `WAV`, `FLAC`, `M4A`, `AAC`, `OGG`, `MP4`,
+`WebM`, `MOV`, best-effort `MKV`/`AVI`/`WMV`) play via native controls
+using Tauri's `convertFileSrc` asset protocol with codec fallback notice.
+
 ---
 
 # 14. Editing Model
@@ -409,8 +415,7 @@ Binary/unknown files show metadata (name, size) and an
 
 -   Tab title shows `•` when modified.
 -   `Ctrl+S` writes via a Rust command `write_text_file(path, contents)`.
--   Save preserves UTF-8 encoding. (Non-UTF-8 files loaded lossily are
-    saved as UTF-8 — status bar must show encoding.)
+-   Save writes valid UTF-8 files cleanly (`write_text_file`); lossy (non-UTF-8) and truncated (`>10 MB`) files remain strictly read-only (`lossyBanner` / `truncatedBanner`) so non-UTF-8 bytes are never silently rewritten.
 -   On tab close or app exit with unsaved changes: Save / Don't Save /
     Cancel.
 -   `Ctrl+Shift+S`: Save As (OS save dialog; writes the draft to the
@@ -578,9 +583,8 @@ Display-first.
 -   HTML/SVG preview: `sandbox=""` iframes — no scripts, no same-origin
     access.
 -   HTML/SVG served via `srcDoc`, not file URLs.
--   Images via Tauri asset protocol (`convertFileSrc`) scoped to opened
-    files.
--   External links: system opener only, never in-app navigation.
+-   Images and media (audio/video) via Tauri asset protocol (`convertFileSrc`) scoped to opened files/folders.
+-   External links: `http:`, `https:`, and `mailto:` only via system opener, never in-app navigation.
 -   Never execute user files. No terminal exists.
 
 ## 24.1 Capability Permissions (Tauri)
@@ -619,7 +623,7 @@ globbing. `delete_path` moves to the OS trash (never a permanent delete).
 
 # 25. Theme and Typography
 
--   Light/dark/system (cycled from the status bar). Follow OS by default.
+-   Light/dark/system (cycled from `TitleBar` and Settings). Follow OS by default.
 -   Typography: font size setting (10–28 px) and line height (1.00–3.00)
     applied across Markdown preview, plain-text editor, code, and CSV
     table viewers.
@@ -708,15 +712,17 @@ src/
   lib/csv.ts                 — CSV/TSV parser
   lib/utils.ts               — paths, slugger, find/replace helpers
   components/
-    layout/                  — app shell, sidebar, status bar, welcome screen
+    layout/                  — app shell, title bar, sidebar, welcome screen
     explorer/                — file tree & inline rename/create nodes
     tabs/                    — tab bar (drag reorder, middle-click close, context menu)
     navigation/              — quick open, recent dialog, find bar, project search, toolbar, breadcrumbs
     viewers/                 — router, markdown, text-editor, code, csv, image, svg, html, media, unsupported
-    settings/                — settings dialog & updater UI
+    settings/                — settings dialog, about dialog, updater UI
   hooks/                     — keyboard shortcuts, theme, dark mode, file watcher
 src-tauri/src/
+  main.rs                    — desktop entry point
   lib.rs                     — commands + plugins + single-instance + window lifecycle
+  snap_layout.rs             — Windows 11 Snap Layouts hit-test overlay
   filesystem.rs              — read_text_file, read_text_file_lossy, write_text_file,
                                read_directory, get_file_metadata, file_exists,
                                get_cli_args, create_file, create_dir, rename_path,
@@ -741,9 +747,8 @@ src-tauri/src/
 # 32. Encoding
 
 -   Read: try strict UTF-8; fall back to lossy read (replacement
-    chars). Status bar shows `UTF-8` or `UTF-8 (lossy)`.
--   Write: always UTF-8. Lossy-loaded file saved as UTF-8 (noted via
-    encoding indicator).
+    chars, displaying a read-only lossy banner in `ViewerRouter`).
+-   Write: always UTF-8; lossy-loaded files stay strictly read-only.
 
 ---
 
@@ -768,7 +773,7 @@ src-tauri/src/
 -   [x] Dirty indicators + unsaved-close prompts (tab close and app exit)
 -   [x] Markdown source/preview toggle per file
 -   [x] External-change conflict handling (auto-reload / keep-mine)
--   [x] Status bar: line/col, words/chars, encoding
+-   [x] TitleBar with theme cycler, utility menu, update CTA, and Windows Snap Layouts
 -   [x] Find & replace (`Ctrl+H`)
 -   [x] Save As (`Ctrl+Shift+S`)
 -   [x] Session restore (tab paths, never drafts)
@@ -793,7 +798,7 @@ src-tauri/src/
 6.  Code files open in read-only highlighted view by default, with an
     opt-in **Edit** toggle into the plain-text textarea.
 7.  No terminal, media player library, or module switcher anywhere in UI
-    bundle. (Audio/video preview playback is allowed — see §11.)
+    bundle. (Audio/video preview playback is allowed — see §13.9.)
 8.  External edit with no local changes reloads automatically; with
     local changes, banner appears.
 9.  All shortcuts in §27 work.

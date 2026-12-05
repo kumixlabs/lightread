@@ -54,6 +54,7 @@ export function QuickOpen() {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -118,6 +119,13 @@ export function QuickOpen() {
     setSelectedIndex(0);
   };
 
+  useEffect(() => {
+    if (!open) return;
+    listRef.current
+      ?.querySelector(`[data-index="${selectedIndex}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [selectedIndex, open]);
+
   const select = useCallback(
     (item: { path: string } | undefined) => {
       if (!item) return;
@@ -130,7 +138,7 @@ export function QuickOpen() {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1));
+      setSelectedIndex((i) => (filtered.length === 0 ? 0 : Math.min(i + 1, filtered.length - 1)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSelectedIndex((i) => Math.max(i - 1, 0));
@@ -156,7 +164,7 @@ export function QuickOpen() {
             className="h-6 border-0 px-0 text-base shadow-none focus-visible:ring-0"
           />
         </div>
-        <div className="max-h-100 overflow-y-auto p-1.5">
+        <div ref={listRef} className="max-h-100 overflow-y-auto p-1.5">
           {filtered.length === 0 && (
             <div className="text-muted-foreground px-4 py-8 text-center text-sm">
               {t("noMatches")}
@@ -165,6 +173,8 @@ export function QuickOpen() {
           {filtered.map((item, idx) => (
             <button
               key={item.path}
+              type="button"
+              data-index={idx}
               onClick={() => select(item)}
               onMouseEnter={() => setSelectedIndex(idx)}
               className={cn(

@@ -41,7 +41,7 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 - **Auto-updater** — silent background update check & download on launch with manual **Restart to update** confirmation (holding restart if tabs have unsaved changes), backed by GitHub Releases and cryptographic signatures.
 - **Multi-language & theme** — built-in English / Indonesia (`use-intl`) localization, pre-mount dark-mode sync (zero light flash), and root `ErrorBoundary`.
 - **Drag & drop** — drop files or folders directly into the window to open.
-- **Single-instance & associations** — "Open with LightRead" file associations (`.md`, `.txt`, `.log`).
+- **Single-instance & associations** — "Open with LightRead" file associations (`.md`, `.markdown`, `.txt`, `.log`, plus Explorer context-menu integration).
 - **Settings reset** — confirmed "Reset to defaults" restoring settings and window geometry.
 
 ## Download

@@ -4,6 +4,7 @@ mod snap_layout;
 mod watchers;
 mod window_state;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
 
 #[cfg(any(windows, test))]
@@ -19,7 +20,7 @@ fn is_portable_windows_exe(exe: &std::path::Path, pkg_name: &str) -> bool {
     has_marker || has_portable_suffix
 }
 
-/// Returns whether this build supports in-app updates (disabled in debug, non-AppImage Linux, or `.portable` Windows builds).
+/// Returns whether this build supports in-app updates (disabled in debug, non-AppImage Linux, or `.portable` / `-portable.exe` Windows builds).
 #[tauri::command]
 fn supports_in_app_updates() -> bool {
     if cfg!(debug_assertions) {
@@ -52,13 +53,29 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // File-association support: a second instance started by "Open with
         // LightRead" forwards its argv to the running instance, focuses window, and exits.
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+                window_state::focus_window(&window);
             }
-            if let Err(e) = app.emit("single-instance", argv) {
+            let resolved: Vec<String> = argv
+                .into_iter()
+                .enumerate()
+                .map(|(i, arg)| {
+                    if i == 0 || arg.starts_with('-') {
+                        return arg;
+                    }
+                    let p = std::path::Path::new(&arg);
+                    if p.is_absolute() || cwd.is_empty() {
+                        arg
+                    } else {
+                        std::path::Path::new(&cwd)
+                            .join(p)
+                            .to_string_lossy()
+                            .into_owned()
+                    }
+                })
+                .collect();
+            if let Err(e) = app.emit("single-instance", resolved) {
                 log::warn!("failed to forward single-instance args: {e}");
             }
         }))
@@ -106,6 +123,16 @@ pub fn run() {
 
             Ok(())
         })
+        .on_page_load(|webview, payload| {
+            static INITIAL_FOCUS: AtomicBool = AtomicBool::new(false);
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                && !INITIAL_FOCUS.swap(true, Ordering::SeqCst)
+            {
+                if let Some(window) = webview.app_handle().get_webview_window(webview.label()) {
+                    window_state::focus_window(&window);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             filesystem::read_text_file,
             filesystem::read_text_file_lossy,
@@ -133,6 +160,11 @@ pub fn run() {
         .map_err(|e| e.to_string())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            if let tauri::RunEvent::Ready = _event {
+                if let Some(window) = _app.get_webview_window("main") {
+                    window_state::focus_window(&window);
+                }
+            }
             if let tauri::RunEvent::Exit = _event {
                 if let Some(window) = _app.get_webview_window("main") {
                     window_state::update_window_geometry(&window, true);
@@ -155,7 +187,7 @@ pub fn run() {
                     .collect();
                 if !paths.is_empty() {
                     if let Some(window) = _app.get_webview_window("main") {
-                        let _ = window.set_focus();
+                        window_state::focus_window(&window);
                     }
                     if let Err(e) = _app.emit("mac-open", paths) {
                         log::warn!("failed to forward macOS open events: {e}");
@@ -172,18 +204,20 @@ mod tests {
 
     #[test]
     fn test_is_portable_windows_exe_by_suffix_and_marker() {
-        let portable_exe = PathBuf::from("C:/Downloads/LightRead-0.3.2-windows-x64-portable.exe");
-        assert!(is_portable_windows_exe(&portable_exe, "lightread"));
+        let pkg = env!("CARGO_PKG_NAME");
+        let portable_exe = PathBuf::from("C:/Downloads/LightRead-0.3.3-windows-x64-portable.exe");
+        assert!(is_portable_windows_exe(&portable_exe, pkg));
 
-        let temp_dir = std::env::temp_dir().join("lightread_portable_test");
+        let temp_dir =
+            std::env::temp_dir().join(format!("lightread_portable_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_dir);
         std::fs::create_dir_all(&temp_dir).unwrap();
-        let installed_exe = temp_dir.join("lightread.exe");
+        let installed_exe = temp_dir.join(format!("{pkg}.exe"));
         std::fs::write(&installed_exe, b"").unwrap();
-        assert!(!is_portable_windows_exe(&installed_exe, "lightread"));
+        assert!(!is_portable_windows_exe(&installed_exe, pkg));
 
-        std::fs::write(temp_dir.join("lightread.portable"), b"").unwrap();
-        assert!(is_portable_windows_exe(&installed_exe, "lightread"));
+        std::fs::write(temp_dir.join(format!("{pkg}.portable")), b"").unwrap();
+        assert!(is_portable_windows_exe(&installed_exe, pkg));
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

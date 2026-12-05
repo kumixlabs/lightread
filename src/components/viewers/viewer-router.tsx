@@ -1,5 +1,5 @@
 import { Component, type ReactNode, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CircleAlert, RefreshCw } from "lucide-react";
+import { AlertTriangle, CircleAlert, RefreshCw, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@kumix/ui/ui/button";
@@ -231,8 +231,6 @@ export function ViewerRouter() {
   const { file } = activeTab;
   const isChanged = changedFiles.has(file.path);
   const isMissing = missingFiles.has(file.path);
-  const saveError =
-    activeTab.draft !== undefined && activeTab.draft !== file.content ? fileError : null;
 
   const renderViewer = (tab: Tab) => {
     const { file } = tab;
@@ -308,10 +306,20 @@ export function ViewerRouter() {
 
   return (
     <div className="bg-background flex h-full flex-col">
-      {saveError && (
-        <div className="flex items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-[13px] text-red-700 dark:text-red-400">
-          <AlertTriangle className="size-3.5 shrink-0" />
-          <span className="truncate">{saveError}</span>
+      {fileError && (
+        <div className="flex items-center justify-between gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-[13px] text-red-700 dark:text-red-400">
+          <div className="flex min-w-0 items-center gap-2">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            <span className="truncate">{fileError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => useStore.setState({ fileError: null })}
+            aria-label={t("keep")}
+            className="shrink-0 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100"
+          >
+            <X className="size-3.5" />
+          </button>
         </div>
       )}
       {isMissing && (
@@ -373,6 +381,12 @@ export function ViewerRouter() {
         <div className="flex items-center gap-2 border-b border-blue-500/30 bg-blue-500/10 px-4 py-2 text-[13px] text-blue-700 dark:text-blue-400">
           <AlertTriangle className="size-3.5" />
           {t("truncatedBanner")}
+        </div>
+      )}
+      {file.lossy && (
+        <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-[13px] text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="size-3.5" />
+          {t("lossyBanner")}
         </div>
       )}
       <div className="min-h-0 flex-1">

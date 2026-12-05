@@ -47,21 +47,26 @@ export function FileTree() {
   // actually searches.
   // ponytail: depth 8 like Quick Open; incremental FS index if this ever gets slow.
   const treeVersion = useStore((s) => s.workspace.treeVersion);
-  const [deepIndex, setDeepIndex] = useState<{ version: number; tree: FileNode[] } | null>(null);
-  // Version-keyed: a tree change invalidates the index and triggers refetch.
-  const deepTree = deepIndex?.version === treeVersion ? deepIndex.tree : null;
+  const [deepIndex, setDeepIndex] = useState<{
+    rootPath: string;
+    version: number;
+    tree: FileNode[];
+  } | null>(null);
+  // Keyed on rootPath + version: switching workspaces or mutating the tree invalidates the index.
+  const deepTree =
+    deepIndex?.rootPath === rootPath && deepIndex?.version === treeVersion ? deepIndex.tree : null;
   useEffect(() => {
     if (!fileSearch.trim() || !rootPath || deepTree) return;
     let cancelled = false;
     markTreeRead();
     readDirectory(rootPath, 8)
-      .then((t) => !cancelled && setDeepIndex({ version: treeVersion, tree: t }))
+      .then((t) => !cancelled && setDeepIndex({ rootPath, version: treeVersion, tree: t }))
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [fileSearch, rootPath, deepTree, treeVersion]);
-  const searchTree = deepTree ?? tree;
+  const searchTree = fileSearch.trim() ? (deepTree ?? tree) : tree;
   const activeTabId = useStore((s) => s.activeTabId);
 
   // Switching tabs reveals the file in the tree: expand every ancestor dir.

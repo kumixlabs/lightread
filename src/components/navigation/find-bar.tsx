@@ -27,13 +27,18 @@ export function FindBar() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
   const content = activeTab ? (activeTab.draft ?? activeTab.file.content) : "";
-  // Replace works on the plain-text editing surface — every text-based viewer
-  // (code/html/svg/csv source included) edits via updateDraft.
-  const canReplace =
+  const canEditActiveSurface =
     !!activeTab &&
-    !["image", "media", "unsupported"].includes(activeTab.file.viewerType) &&
     !activeTab.file.lossy &&
-    !activeTab.file.truncated;
+    !activeTab.file.truncated &&
+    (activeTab.file.viewerType === "text" ||
+      (activeTab.file.viewerType === "code" && Boolean(activeTab.editMode)) ||
+      ((activeTab.file.viewerType === "markdown" ||
+        activeTab.file.viewerType === "html" ||
+        activeTab.file.viewerType === "svg" ||
+        activeTab.file.viewerType === "csv") &&
+        activeTab.previewMode === false));
+  const canReplace = canEditActiveSurface;
 
   // Skip per-keystroke full scans on huge content — they freeze the UI.
   const tooBig = content.length > 2_000_000;
@@ -47,8 +52,22 @@ export function FindBar() {
   }, [matches, currentIndex, setCurrentIndex]);
 
   useEffect(() => {
-    if (findOpen) requestAnimationFrame(() => inputRef.current?.focus());
+    if (findOpen) {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      });
+    }
   }, [findOpen]);
+
+  useEffect(() => {
+    const onFocusFind = () => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    };
+    window.addEventListener("lightread:focus-find", onFocusFind);
+    return () => window.removeEventListener("lightread:focus-find", onFocusFind);
+  }, []);
 
   const scrollToMatch = useCallback(
     (idx: number) => {
@@ -158,11 +177,14 @@ export function FindBar() {
             )}
           />
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             className="absolute right-0 size-7"
             onClick={() => setCaseSensitive(!caseSensitive)}
             title={t("matchCase")}
+            aria-label={t("matchCase")}
+            aria-pressed={caseSensitive}
           >
             <CaseSensitive className={cn("size-4", caseSensitive && "text-primary")} />
           </Button>
@@ -184,31 +206,37 @@ export function FindBar() {
         </span>
 
         <Button
+          type="button"
           variant="ghost"
           size="icon"
           className="size-7"
           onClick={handlePrev}
           disabled={matches.length === 0}
           title={t("prevMatch")}
+          aria-label={t("prevMatch")}
         >
           <ChevronUp className="size-4" />
         </Button>
         <Button
+          type="button"
           variant="ghost"
           size="icon"
           className="size-7"
           onClick={handleNext}
           disabled={matches.length === 0}
           title={t("nextMatch")}
+          aria-label={t("nextMatch")}
         >
           <ChevronDown className="size-4" />
         </Button>
         <Button
+          type="button"
           variant="ghost"
           size="icon"
           className="size-7"
           onClick={handleClose}
           title={t("close")}
+          aria-label={t("close")}
         >
           <X className="size-4" />
         </Button>
@@ -225,22 +253,26 @@ export function FindBar() {
             className="border-border bg-muted/50 h-8 w-52 rounded-md border text-sm shadow-none focus-visible:ring-1"
           />
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             className="size-7"
             onClick={replaceCurrent}
             disabled={!canReplace || matches.length === 0}
             title={t("replace")}
+            aria-label={t("replace")}
           >
             <Replace className="size-4" />
           </Button>
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             className="size-7"
             onClick={replaceAll}
             disabled={!canReplace || matches.length === 0}
             title={t("replaceAll")}
+            aria-label={t("replaceAll")}
           >
             <ReplaceAll className="size-4" />
           </Button>

@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogTitle } from "@kumix/ui/ui/dialog";
 import { Input } from "@kumix/ui/ui/input";
 import { ScrollArea } from "@kumix/ui/ui/scroll-area";
 import { type SearchMatch, searchInProject } from "@/lib/tauri-api";
-import { relativePath } from "@/lib/utils";
+import { relativePath, toPosix } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
 export function ProjectSearch() {
@@ -58,8 +58,15 @@ export function ProjectSearch() {
   }, [rootPath, query, caseSensitive]);
 
   useEffect(() => {
-    if (!open || !query.trim()) return;
+    if (!open) return;
     clearTimeout(debounceRef.current);
+    if (!query.trim()) {
+      searchSeqRef.current++;
+      setResults([]);
+      setSearched(false);
+      setLoading(false);
+      return;
+    }
     debounceRef.current = setTimeout(doSearch, 300);
     return () => clearTimeout(debounceRef.current);
   }, [query, open, doSearch]);
@@ -80,10 +87,13 @@ export function ProjectSearch() {
     }
   };
 
-  const handleClickResult = (path: string, line: number) => {
-    openFile(path, { recordRecent: false });
-    useStore.getState().revealLine(path, line); // ViewerRouter scrolls once active
+  const handleClickResult = async (path: string, line: number) => {
     setOpen(false);
+    await openFile(path, { recordRecent: false });
+    const opened = useStore.getState().tabs.some((tab) => toPosix(tab.file.path) === toPosix(path));
+    if (opened) {
+      useStore.getState().revealLine(path, line); // ViewerRouter scrolls once active
+    }
   };
 
   if (!open) return null;
@@ -106,20 +116,25 @@ export function ProjectSearch() {
             className="h-9 flex-1 border-0 shadow-none focus-visible:ring-1"
           />
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             className="size-8"
             onClick={() => setCaseSensitive((v) => !v)}
             title={t("matchCase")}
+            aria-label={t("matchCase")}
+            aria-pressed={caseSensitive}
           >
             <CaseSensitive className={`size-4 ${caseSensitive ? "text-primary" : ""}`} />
           </Button>
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             className="size-8"
             onClick={() => setOpen(false)}
             title={t("close")}
+            aria-label={t("close")}
           >
             <X className="size-4" />
           </Button>
@@ -173,7 +188,8 @@ export function ProjectSearch() {
                   {matches.map((match, idx) => (
                     <button
                       key={`${match.line}-${idx}`}
-                      onClick={() => handleClickResult(match.path, match.line)}
+                      type="button"
+                      onClick={() => void handleClickResult(match.path, match.line)}
                       className="hover:bg-accent flex w-full items-baseline gap-3 px-4 py-1.5 text-left transition-colors"
                     >
                       <span className="text-muted-foreground/50 min-w-10 text-right font-mono text-xs">

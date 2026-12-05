@@ -80,6 +80,7 @@ export function NameInput({
         ref={ref}
         value={value}
         placeholder={placeholder}
+        aria-label={placeholder}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
@@ -280,8 +281,11 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
   const [lazyChildren, setLazyChildren] = useState<FileNode[] | undefined>(node.children);
   const [loadingChildren, setLoadingChildren] = useState(false);
   const treeVersion = useStore((s) => s.workspace.treeVersion);
+  const searching = Boolean(useStore((s) => s.fileSearch).trim());
 
   const isExpanded = expandedDirs.has(node.path.replace(/\\/g, "/")) || expandedDirs.has(node.path);
+  const displayedChildren = searching && node.children !== undefined ? node.children : lazyChildren;
+  const showChildren = isExpanded || (searching && Boolean(node.children?.length));
   const isActive =
     (activeTabId ? activeTabId.replace(/\\/g, "/") : "") === node.path.replace(/\\/g, "/");
   const rowRef = useRef<HTMLDivElement>(null);
@@ -312,14 +316,24 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
 
   // First expansion: fetch with loading state.
   useEffect(() => {
-    if (isExpanded && node.isDir && lazyChildren === undefined && !loadingChildren) {
-      setLoadingChildren(true);
-      markTreeRead();
-      readDirectory(node.path, 1)
-        .then((children) => setLazyChildren(children))
-        .catch(() => {})
-        .finally(() => setLoadingChildren(false));
-    }
+    if (!isExpanded || !node.isDir || lazyChildren !== undefined || loadingChildren) return;
+    let cancelled = false;
+    setLoadingChildren(true);
+    markTreeRead();
+    readDirectory(node.path, 1)
+      .then((children) => {
+        if (!cancelled) setLazyChildren(children);
+      })
+      .catch(() => {
+        // Avoid infinite retry loop if reading this directory fails.
+        if (!cancelled) setLazyChildren([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingChildren(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isExpanded, node.isDir, node.path, lazyChildren, loadingChildren]);
 
   const handleClick = () => {
@@ -395,8 +409,9 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
             <ContextMenuTrigger>
               <div
                 role="treeitem"
-                aria-expanded={isExpanded}
-                className="group hover:bg-sidebar-accent/50 relative flex cursor-pointer items-center gap-1 py-0.75 pr-2 text-[13px] transition-colors select-none"
+                tabIndex={0}
+                aria-expanded={showChildren}
+                className="group hover:bg-sidebar-accent/50 focus-visible:ring-ring relative flex cursor-pointer items-center gap-1 py-0.75 pr-2 text-[13px] transition-colors outline-none select-none focus-visible:ring-1"
                 style={{ paddingLeft }}
                 onClick={handleClick}
                 onKeyDown={handleKeyDown}
@@ -404,7 +419,7 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
                 {branch}
                 <motion.span
                   aria-hidden="true"
-                  animate={{ rotate: isExpanded ? 90 : 0 }}
+                  animate={{ rotate: showChildren ? 90 : 0 }}
                   transition={reduce ? { duration: 0 } : SPRING_SWAP}
                   className="text-muted-foreground/70 grid size-3.5 shrink-0 place-items-center"
                 >
@@ -412,7 +427,7 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
                 </motion.span>
                 <span className="text-muted-foreground relative grid size-4 shrink-0 place-items-center">
                   {reduce ? (
-                    isExpanded ? (
+                    showChildren ? (
                       <FolderOpen className="size-4" />
                     ) : (
                       <Folder className="size-4" />
@@ -420,14 +435,14 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
                   ) : (
                     <AnimatePresence initial={false} mode="popLayout">
                       <motion.span
-                        key={isExpanded ? "open" : "closed"}
-                        initial={{ opacity: 0, scale: 0.75, rotate: isExpanded ? -8 : 8 }}
+                        key={showChildren ? "open" : "closed"}
+                        initial={{ opacity: 0, scale: 0.75, rotate: showChildren ? -8 : 8 }}
                         animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                        exit={{ opacity: 0, scale: 0.75, rotate: isExpanded ? 8 : -8 }}
+                        exit={{ opacity: 0, scale: 0.75, rotate: showChildren ? 8 : -8 }}
                         transition={SPRING_SWAP}
                         className="absolute inset-0 grid place-items-center"
                       >
-                        {isExpanded ? (
+                        {showChildren ? (
                           <FolderOpen className="size-4" />
                         ) : (
                           <Folder className="size-4" />
@@ -443,7 +458,7 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
           </ContextMenu>
         </motion.div>
         <AnimatePresence initial={false}>
-          {isExpanded && (
+          {showChildren && (
             <motion.div key="children" {...containerMotion} className="overflow-hidden">
               {creating &&
                 creating.parentPath.replace(/\\/g, "/").replace(/\/$/, "") ===
@@ -457,9 +472,9 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
                     onCancel={cancelFsEdit}
                   />
                 )}
-              {lazyChildren && lazyChildren.length > 0 && (
+              {displayedChildren && displayedChildren.length > 0 && (
                 <div>
-                  {lazyChildren.map((child) => (
+                  {displayedChildren.map((child) => (
                     <FileTreeNode key={child.path} node={child} depth={depth + 1} />
                   ))}
                 </div>
@@ -472,7 +487,7 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
                   {t("loading")}
                 </div>
               )}
-              {!loadingChildren && lazyChildren && lazyChildren.length === 0 && (
+              {!loadingChildren && displayedChildren && displayedChildren.length === 0 && (
                 <div
                   className="text-muted-foreground/40 py-1 text-xs"
                   style={{ paddingLeft: paddingLeft + 20 }}
@@ -497,9 +512,10 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
           <div
             ref={rowRef}
             role="treeitem"
+            tabIndex={0}
             aria-selected={isActive}
             className={cn(
-              "relative flex cursor-pointer items-center gap-1 py-0.75 pr-2 text-[13px] transition-colors select-none",
+              "focus-visible:ring-ring relative flex cursor-pointer items-center gap-1 py-0.75 pr-2 text-[13px] transition-colors outline-none select-none focus-visible:ring-1",
               isActive
                 ? "bg-primary/12 text-primary font-medium"
                 : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50",

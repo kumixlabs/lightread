@@ -102,7 +102,10 @@ function SidebarPane({
       onUpdate: (v) => panel.resize(v),
       onComplete: () => setAnimating(false),
     });
-    return () => controls.stop();
+    return () => {
+      controls.stop();
+      setAnimating(false);
+    };
   }, [visible, clampedWidth, reduceMotion]);
 
   // Sync panel size if store settings change while visible (e.g. disk load or settings reset)

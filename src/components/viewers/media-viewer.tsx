@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { CircleAlert, ExternalLink, FileAudio, FileVideo } from "lucide-react";
 import { useTranslations } from "use-intl";
@@ -16,6 +16,11 @@ export function MediaViewer({ file }: MediaViewerProps) {
   const t = useTranslations("Viewer");
   const src = useMemo(() => convertFileSrc(file.path), [file.path]);
   const [error, setError] = useState<string | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset media decode error when file reloads
+  useEffect(() => {
+    setError(null);
+  }, [file.path, file.modified, file.size]);
 
   const isVideo = VIDEO_EXTENSIONS.has(extname(file.name));
 
@@ -37,7 +42,8 @@ export function MediaViewer({ file }: MediaViewerProps) {
               <p className="text-muted-foreground mt-1 max-w-sm text-xs">{error}</p>
             </div>
             <button
-              onClick={() => openInDefaultApp(file.path)}
+              type="button"
+              onClick={() => openInDefaultApp(file.path).catch(() => {})}
               className="border-border bg-background hover:bg-accent inline-flex h-8 items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors"
             >
               <ExternalLink className="size-3.5" />

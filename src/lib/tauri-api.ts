@@ -138,6 +138,12 @@ export async function openInDefaultApp(target: string): Promise<void> {
   await openExternal(target);
 }
 
+/** Open untrusted Markdown web/mail links only; blocks local/UNC paths and dangerous schemes. */
+export async function openSafeExternalUrl(href: string): Promise<void> {
+  if (!/^(https?|mailto):/i.test(href)) return;
+  await openExternalUrl(href);
+}
+
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -210,7 +216,8 @@ export async function loadFile(path: string): Promise<LoadedFile> {
   let lossy = false;
   try {
     content = await readTextFile(path);
-  } catch {
+  } catch (err) {
+    if (String(err) !== "encoding_error") throw err;
     content = await readTextFileLossy(path);
     lossy = true;
   }

@@ -41,9 +41,10 @@ export function useKeyboardShortcuts() {
 
       if (
         prodDesktop &&
-        (e.key === "F5" ||
+        (e.key === "F3" ||
+          e.key === "F5" ||
           e.key === "F12" ||
-          (ctrl && !e.altKey && key === "u") ||
+          (ctrl && !e.altKey && (key === "g" || key === "u")) ||
           (ctrl && shift && !e.altKey && (key === "i" || key === "j")))
       ) {
         e.preventDefault();
@@ -77,12 +78,12 @@ export function useKeyboardShortcuts() {
         });
         return;
       }
-      if (ctrl && !shift && key === "s") {
+      if (ctrl && !shift && key === "s" && !inModal) {
         e.preventDefault();
         s.saveActiveTab();
         return;
       }
-      if (ctrl && shift && key === "s") {
+      if (ctrl && shift && key === "s" && !inModal) {
         if (s.activeTabId) {
           e.preventDefault();
           s.saveTabAs(s.activeTabId);
@@ -102,19 +103,29 @@ export function useKeyboardShortcuts() {
         s.setQuickOpenOpen(true);
         return;
       }
-      if (ctrl && !shift && key === "r") {
+      if (ctrl && !shift && key === "r" && !inModal) {
         e.preventDefault();
         s.setRecentOpen(!s.recentOpen);
         return;
       }
       if (ctrl && !shift && key === "f" && !inModal) {
-        e.preventDefault();
-        s.setFindOpen(true);
+        if (s.activeTabId) {
+          e.preventDefault();
+          s.setFindOpen(true);
+          window.dispatchEvent(new CustomEvent("lightread:focus-find"));
+        } else if (prodDesktop) {
+          e.preventDefault();
+        }
         return;
       }
       if (ctrl && !shift && key === "h" && !inModal) {
-        e.preventDefault();
-        s.setFindOpen(true, true);
+        if (s.activeTabId) {
+          e.preventDefault();
+          s.setFindOpen(true, true);
+          window.dispatchEvent(new CustomEvent("lightread:focus-find"));
+        } else if (prodDesktop) {
+          e.preventDefault();
+        }
         return;
       }
       if (ctrl && shift && key === "f" && !inModal) {
@@ -133,7 +144,7 @@ export function useKeyboardShortcuts() {
         else s.nextTab();
         return;
       }
-      if (ctrl && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0")) {
+      if (ctrl && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0") && !inModal) {
         e.preventDefault();
         const { fontSize } = s.settings;
         const next =
@@ -163,8 +174,11 @@ export function useKeyboardShortcuts() {
         return;
       }
       if (e.key === "Escape") {
+        // When a modal dialog is open, let its own Escape handler dismiss it
+        // without also closing FindBar or exiting fullscreen underneath.
+        if (inModal) return;
         // Fullscreen first: Esc returns to windowed and consumes the key —
-        // dialogs must not also close underneath the un-fullscreen animation.
+        // FindBar must not also close underneath the un-fullscreen animation.
         if (isTauri()) {
           const win = getCurrentWindow();
           win.isFullscreen().then((fs) => {

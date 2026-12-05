@@ -75,7 +75,7 @@ const FILE_TYPES: FileTypeDefinition[] = [
   { id: "rust", extensions: [".rs"], category: "code", language: "rust", viewer: "code" },
   {
     id: "java",
-    extensions: [".java", ".class"],
+    extensions: [".java"],
     category: "code",
     language: "java",
     viewer: "code",
@@ -141,7 +141,7 @@ const FILE_TYPES: FileTypeDefinition[] = [
   },
   {
     id: "makefile",
-    extensions: ["makefile", "mk"],
+    extensions: ["makefile", ".mk"],
     category: "code",
     language: "makefile",
     viewer: "code",
@@ -353,21 +353,21 @@ const DOTFILE_MAP: Record<
   ".terraform-version": { category: "text", viewer: "text" },
   ".gitconfig": { category: "text", viewer: "text" },
   ".browserslistrc": { category: "text", viewer: "text" },
+  ".eslintrc.cjs": { category: "code", language: "javascript", viewer: "code" },
+  ".eslintrc.mjs": { category: "code", language: "javascript", viewer: "code" },
+  ".eslintrc.js": { category: "code", language: "javascript", viewer: "code" },
+  ".prettierrc.cjs": { category: "code", language: "javascript", viewer: "code" },
+  ".prettierrc.mjs": { category: "code", language: "javascript", viewer: "code" },
+  ".prettierrc.js": { category: "code", language: "javascript", viewer: "code" },
+  ".stylelintrc.cjs": { category: "code", language: "javascript", viewer: "code" },
+  ".stylelintrc.mjs": { category: "code", language: "javascript", viewer: "code" },
+  ".stylelintrc.js": { category: "code", language: "javascript", viewer: "code" },
 };
 
 const DOTFILE_JSON_VARIANTS = new Set([
   ".eslintrc.json",
-  ".eslintrc.cjs",
-  ".eslintrc.mjs",
-  ".eslintrc.js",
   ".prettierrc.json",
-  ".prettierrc.cjs",
-  ".prettierrc.mjs",
-  ".prettierrc.js",
   ".stylelintrc.json",
-  ".stylelintrc.cjs",
-  ".stylelintrc.mjs",
-  ".stylelintrc.js",
   ".babelrc",
   ".swcrc",
 ]);

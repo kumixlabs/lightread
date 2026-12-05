@@ -140,8 +140,8 @@ fn read_directory_inner(
     let read_dir = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
     let mut all_entries: Vec<_> = read_dir.filter_map(|e| e.ok()).collect();
     all_entries.sort_by(|a, b| {
-        let a_is_dir = a.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        let b_is_dir = b.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let a_is_dir = a.path().is_dir();
+        let b_is_dir = b.path().is_dir();
         match (a_is_dir, b_is_dir) {
             (true, false) => std::cmp::Ordering::Less,
             (false, true) => std::cmp::Ordering::Greater,
@@ -156,7 +156,7 @@ fn read_directory_inner(
     for entry in all_entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         let entry_path = entry.path();
-        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let is_dir = entry_path.is_dir();
         // The ignore list is directory names; plain files named "dist"/"target"
         // stay visible so the tree never hides real files.
         if is_dir && should_ignore(&name) {

@@ -85,7 +85,12 @@ describe("slugify & createSlugger", () => {
 describe("formatBytes", () => {
   test("units", () => {
     expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(-10)).toBe("0 B");
+    expect(formatBytes(Number.NaN)).toBe("0 B");
+    expect(formatBytes(Number.POSITIVE_INFINITY)).toBe("0 B");
+    expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(1024)).toBe("1 KB");
+    expect(formatBytes(1.5 * 1024 * 1024)).toBe("1.5 MB");
     expect(formatBytes(1024 * 1024 * 5)).toBe("5 MB");
   });
 });

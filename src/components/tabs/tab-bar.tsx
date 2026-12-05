@@ -167,6 +167,7 @@ export function TabBar() {
                         />
                       )}
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           closeTab(tab.id);

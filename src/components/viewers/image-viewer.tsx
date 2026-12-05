@@ -12,7 +12,7 @@ interface ImageViewerProps {
 
 export function ImageViewer({ file }: ImageViewerProps) {
   const t = useTranslations("Viewer");
-  const src = convertFileSrc(file.path);
+  const src = `${convertFileSrc(file.path)}?v=${file.modified ?? file.size}`;
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
 
@@ -25,6 +25,15 @@ export function ImageViewer({ file }: ImageViewerProps) {
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
 
   const dragStart = useRef({ x: 0, y: 0, ox: 0, oy: 0 });
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset load/error/pan state whenever the image source updates
+  useEffect(() => {
+    setLoading(true);
+    setError(false);
+    setDims(null);
+    setUserZoomed(false);
+    setOffset({ x: 0, y: 0 });
+  }, [file.path, file.modified, file.size]);
 
   const fitToWindow = useCallback(() => {
     if (!containerRef.current || !dims) return;
@@ -64,8 +73,15 @@ export function ImageViewer({ file }: ImageViewerProps) {
     return () => ro.disconnect();
   }, [userZoomed, fitToWindow]);
 
+  const canPan =
+    zoom > 1 ||
+    (dims !== null &&
+      containerRef.current !== null &&
+      (dims.w * zoom > containerRef.current.clientWidth ||
+        dims.h * zoom > containerRef.current.clientHeight));
+
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (zoom <= 1) return;
+    if (!canPan) return;
     setDragging(true);
     dragStart.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
   };
@@ -116,7 +132,9 @@ export function ImageViewer({ file }: ImageViewerProps) {
       <div className="border-border flex items-center justify-between gap-2 border-b px-3 py-1.5">
         <div className="flex items-center gap-1">
           <button
+            type="button"
             onClick={zoomOut}
+            aria-label={t("zoomOut")}
             className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded transition-colors"
             title={t("zoomOut")}
           >
@@ -126,7 +144,9 @@ export function ImageViewer({ file }: ImageViewerProps) {
             {Math.round(zoom * 100)}%
           </span>
           <button
+            type="button"
             onClick={zoomIn}
+            aria-label={t("zoomIn")}
             className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded transition-colors"
             title={t("zoomIn")}
           >
@@ -134,14 +154,18 @@ export function ImageViewer({ file }: ImageViewerProps) {
           </button>
           <div className="bg-border mx-1 h-4 w-px" />
           <button
+            type="button"
             onClick={actualSize}
+            aria-label={t("actualSize")}
             className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded transition-colors"
             title={t("actualSize")}
           >
             <Minimize className="size-4" />
           </button>
           <button
+            type="button"
             onClick={reset}
+            aria-label={t("fitToWindow")}
             className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded transition-colors"
             title={t("fitToWindow")}
           >
@@ -158,7 +182,7 @@ export function ImageViewer({ file }: ImageViewerProps) {
         ref={containerRef}
         className={cn(
           "relative flex flex-1 items-center justify-center overflow-hidden",
-          zoom > 1 && (dragging ? "cursor-grabbing" : "cursor-grab"),
+          canPan && (dragging ? "cursor-grabbing" : "cursor-grab"),
         )}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}

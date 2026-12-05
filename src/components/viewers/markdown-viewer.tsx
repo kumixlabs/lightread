@@ -17,7 +17,7 @@ import { CopyButton } from "@kumix/ui/motion/copy-button";
 import { TextEditor } from "@/components/viewers/text-editor";
 import { useIsDark } from "@/hooks/use-is-dark";
 import { ensureLang, getHighlighter, themeForDark } from "@/lib/shiki";
-import { openInDefaultApp } from "@/lib/tauri-api";
+import { openSafeExternalUrl } from "@/lib/tauri-api";
 import { cn, createSlugger, resolveRelative, slugify } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 import type { LoadedFile } from "@/types";
@@ -100,15 +100,22 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
     (e: React.MouseEvent, href: string) => {
       e.preventDefault();
       if (href.startsWith("#")) {
-        const el = containerRef.current?.querySelector(
-          `[data-anchor="${CSS.escape(href.slice(1))}"]`,
-        );
+        const raw = href.slice(1);
+        let decoded = raw;
+        try {
+          decoded = decodeURIComponent(raw);
+        } catch {
+          // keep raw fragment
+        }
+        const el =
+          containerRef.current?.querySelector(`[data-anchor="${CSS.escape(decoded)}"]`) ??
+          containerRef.current?.querySelector(`[data-anchor="${CSS.escape(slugify(decoded))}"]`);
         el?.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
       const resolved = resolveRelative(file.path, href.split("#")[0]);
       if (resolved) openFile(resolved, { recordRecent: false });
-      else openInDefaultApp(href).catch(() => {});
+      else openSafeExternalUrl(href).catch(() => {});
     },
     [file.path, openFile],
   );
@@ -278,6 +285,7 @@ export function MarkdownViewer({ file, tabId, draft, previewMode }: MarkdownView
               {toc.map((h) => (
                 <li key={h.id}>
                   <button
+                    type="button"
                     onClick={() => scrollToAnchor(h.id)}
                     className={cn(
                       "text-muted-foreground hover:text-foreground block w-full truncate text-left transition-colors",
@@ -314,6 +322,7 @@ function ModeButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={cn(
         "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors",
@@ -353,9 +362,10 @@ function heading(
       createElement(
         "button",
         {
+          type: "button",
           onClick: () => {
             const anchor = headingRef.current?.dataset.anchor ?? id;
-            navigator.clipboard.writeText(`#${anchor}`);
+            void navigator.clipboard?.writeText(`#${anchor}`).catch(() => {});
             setCopied(true);
             setTimeout(() => setCopied(false), 1200);
           },
@@ -379,6 +389,7 @@ function Frontmatter({ data }: { data: FrontmatterData }) {
   return (
     <div className="mb-6">
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
         className="text-muted-foreground hover:text-foreground text-xs transition-colors"
       >
@@ -386,8 +397,11 @@ function Frontmatter({ data }: { data: FrontmatterData }) {
       </button>
       {open && (
         <dl className="border-border bg-muted/30 mt-2 grid gap-x-4 gap-y-1 rounded-lg border p-3 text-xs sm:grid-cols-[minmax(0,10rem)_1fr]">
-          {data.pairs.map(([k, v]) => (
-            <div key={k} className="col-span-full grid grid-cols-[minmax(0,10rem)_1fr] gap-x-4">
+          {data.pairs.map(([k, v], idx) => (
+            <div
+              key={`${k}-${idx}`}
+              className="col-span-full grid grid-cols-[minmax(0,10rem)_1fr] gap-x-4"
+            >
               <dt className="text-muted-foreground font-mono font-medium">{k}</dt>
               <dd className="font-mono wrap-break-word">{v || "\u2014"}</dd>
             </div>
@@ -420,12 +434,16 @@ function ShikiBlock({ children }: { children?: React.ReactNode }) {
     let alive = true;
     setHtml(null);
     (async () => {
-      const hl = await getHighlighter();
-      await ensureLang(hl, lang);
-      if (!alive) return;
-      const loaded = hl.getLoadedLanguages();
-      const resolved = loaded.includes(lang) ? lang : "plaintext";
-      setHtml(hl.codeToHtml(code, { lang: resolved, theme: themeForDark(isDark) }));
+      try {
+        const hl = await getHighlighter();
+        await ensureLang(hl, lang);
+        if (!alive) return;
+        const loaded = hl.getLoadedLanguages();
+        const resolved = loaded.includes(lang) ? lang : "plaintext";
+        setHtml(hl.codeToHtml(code, { lang: resolved, theme: themeForDark(isDark) }));
+      } catch {
+        // Keep plain <pre><code> fallback if Shiki initialization fails.
+      }
     })();
     return () => {
       alive = false;

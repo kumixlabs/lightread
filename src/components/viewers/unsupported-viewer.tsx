@@ -26,7 +26,8 @@ export function UnsupportedViewer({ file }: UnsupportedViewerProps) {
         <span className="text-muted-foreground">{formatBytes(file.size)}</span>
       </div>
       <button
-        onClick={() => openInDefaultApp(file.path)}
+        type="button"
+        onClick={() => openInDefaultApp(file.path).catch(() => {})}
         className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium shadow-sm transition-colors"
       >
         <ExternalLink className="size-4" />

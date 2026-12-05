@@ -288,11 +288,15 @@ export function TitleBar() {
                   size="sm"
                   disabled={installing}
                   onClick={() => void handleInstallUpdate()}
-                  className="rounded-full"
+                  className="max-w-36 rounded-full"
                 >
-                  <Sparkles data-icon="inline-start" className="size-3.5" />
-                  <span>{installing ? t("Settings.updating") : t("Header.restartToUpdate")}</span>
-                  {!installing ? <ArrowRight data-icon="inline-end" className="size-3.5" /> : null}
+                  <Sparkles data-icon="inline-start" className="size-3.5 shrink-0" />
+                  <span className="truncate">
+                    {installing ? t("Settings.updating") : t("Header.restartToUpdate")}
+                  </span>
+                  {!installing ? (
+                    <ArrowRight data-icon="inline-end" className="size-3.5 shrink-0" />
+                  ) : null}
                 </Button>
               </TooltipTrigger>
               <TooltipContent>

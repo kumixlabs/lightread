@@ -10,6 +10,7 @@ import {
   createFile,
   deletePath,
   fileExists,
+  getFileMetadata,
   grantAssetScope,
   isTauri,
   loadFile,
@@ -71,6 +72,8 @@ export function markTreeRead() {
 let stagedUpdate: Update | null = null;
 let stagedDownloaded = false;
 let updateInFlight = false;
+let openFolderSeq = 0;
+const inflightOpenFiles = new Map<string, Promise<void>>();
 const UPDATE_CHECK_TIMEOUT_MS = 15_000;
 
 function setStagedUpdate(next: Update | null, downloaded: boolean) {
@@ -83,6 +86,8 @@ function setStagedUpdate(next: Update | null, downloaded: boolean) {
 
 interface PendingClose {
   tabIds: string[];
+  /** Full set of tabs being closed (includes clean siblings for Close Others / Close All). */
+  closeTargetIds?: string[];
   /** Close the window after resolving (app exit flow). */
   exitAfter?: boolean;
 }
@@ -420,14 +425,17 @@ export const useStore = create<AppState>()(
 
       openFolder: async (rawPath: string, options?: { recordRecent?: boolean }) => {
         const path = toPosix(rawPath);
-        set({
-          workspace: { rootPath: null, rootName: null, tree: [], loading: true, treeVersion: 0 },
-        });
+        const seq = ++openFolderSeq;
+        set((state) => ({
+          workspace: { ...state.workspace, loading: true },
+        }));
         try {
-          await stopAllWatches();
           // Await before reading so any first image render is authorized (no race).
           await grantAssetScope(path, true).catch(() => {});
           const tree = await readDirectory(path);
+          if (seq !== openFolderSeq) return;
+          await stopAllWatches();
+          if (seq !== openFolderSeq) return;
           set({
             workspace: {
               rootPath: path,
@@ -438,8 +446,7 @@ export const useStore = create<AppState>()(
             },
             expandedDirs: new Set<string>(),
           });
-          // Watches were stopped globally; restart for tabs that stay open
-          // and recursively watch the workspace root for tree updates.
+          // Restart watches for tabs that stay open and recursively watch the new root.
           for (const t of get().tabs) {
             startFileWatch(t.file.path).catch(() => {});
           }
@@ -449,14 +456,11 @@ export const useStore = create<AppState>()(
           }
           markTreeRead();
         } catch (e) {
+          if (seq !== openFolderSeq) return;
           set((state) => ({
             workspace: { ...state.workspace, loading: false },
             fileError: String(e),
           }));
-          // Watches were stopped up front; keep open tabs live even on failure.
-          for (const t of get().tabs) {
-            startFileWatch(t.file.path).catch(() => {});
-          }
         }
       },
 
@@ -467,44 +471,65 @@ export const useStore = create<AppState>()(
           set({ activeTabId: existing.id });
           return;
         }
-        set({ fileLoading: true, fileError: null });
-        try {
-          // Await first: authorize asset scope before the file viewer renders.
-          await grantAssetScope(path, false).catch(() => {});
-          const loaded = await loadFile(path);
-          const file = { ...loaded, path };
-          const tab: Tab = {
-            id: path,
-            file,
-            previewMode:
-              file.viewerType === "markdown"
-                ? get().settings.markdownDefaultMode === "preview"
-                : undefined,
-          };
-          set((state) => ({
-            tabs: [...state.tabs, tab],
-            activeTabId: tab.id,
-            fileLoading: false,
-          }));
-          // Determine if this file should be recorded in recents:
-          // VS Code behavior: Only files opened manually / outside workspace.
-          // Files inside the workspace clicked in tree or opened via project search are not recorded.
-          const root = get().workspace.rootPath;
-          const isInsideWorkspace = Boolean(
-            root && (path === toPosix(root) || path.startsWith(`${toPosix(root)}/`)),
-          );
-          const shouldRecord = options?.recordRecent ?? !isInsideWorkspace;
-
-          if (shouldRecord) {
-            get().addRecent({ path, name: file.name, isDir: false, openedAt: Date.now() });
-          }
+        const pending = inflightOpenFiles.get(path);
+        if (pending) {
+          await pending;
+          const opened = get().tabs.find((t) => toPosix(t.file.path) === path);
+          if (opened) set({ activeTabId: opened.id });
+          return;
+        }
+        const job = (async () => {
+          set({ fileLoading: true, fileError: null });
           try {
-            await startFileWatch(path);
+            // Await first: authorize asset scope before the file viewer renders.
+            await grantAssetScope(path, false).catch(() => {});
+            const loaded = await loadFile(path);
+            const file = { ...loaded, path };
+            const tab: Tab = {
+              id: path,
+              file,
+              previewMode:
+                file.viewerType === "markdown"
+                  ? get().settings.markdownDefaultMode === "preview"
+                  : undefined,
+            };
+            set((state) => {
+              const dup = state.tabs.find((t) => toPosix(t.file.path) === path);
+              if (dup) {
+                return { activeTabId: dup.id, fileLoading: false };
+              }
+              return {
+                tabs: [...state.tabs, tab],
+                activeTabId: tab.id,
+                fileLoading: false,
+              };
+            });
+            // Determine if this file should be recorded in recents:
+            // VS Code behavior: Only files opened manually / outside workspace.
+            // Files inside the workspace clicked in tree or opened via project search are not recorded.
+            const root = get().workspace.rootPath;
+            const isInsideWorkspace = Boolean(
+              root && (path === toPosix(root) || path.startsWith(`${toPosix(root)}/`)),
+            );
+            const shouldRecord = options?.recordRecent ?? !isInsideWorkspace;
+
+            if (shouldRecord) {
+              get().addRecent({ path, name: file.name, isDir: false, openedAt: Date.now() });
+            }
+            try {
+              await startFileWatch(path);
+            } catch (e) {
+              console.warn("[lightread] Failed start file watch:", path, e);
+            }
           } catch (e) {
-            console.warn("[lightread] Failed start file watch:", path, e);
+            set({ fileLoading: false, fileError: String(e) });
           }
-        } catch (e) {
-          set({ fileLoading: false, fileError: String(e) });
+        })();
+        inflightOpenFiles.set(path, job);
+        try {
+          await job;
+        } finally {
+          inflightOpenFiles.delete(path);
         }
       },
 
@@ -527,25 +552,35 @@ export const useStore = create<AppState>()(
       },
 
       closeOtherTabs: (tabId: string) => {
-        const dirty = get().tabs.filter((t) => t.id !== tabId && isDirty(t));
+        const targets = get().tabs.filter((t) => t.id !== tabId);
+        const dirty = targets.filter((t) => isDirty(t));
         if (dirty.length > 0) {
-          set({ pendingClose: { tabIds: dirty.map((t) => t.id) } });
+          set({
+            pendingClose: {
+              tabIds: dirty.map((t) => t.id),
+              closeTargetIds: targets.map((t) => t.id),
+            },
+          });
           return;
         }
-        for (const tab of get().tabs) {
-          if (tab.id !== tabId) stopFileWatch(tab.file.path).catch(() => {});
-        }
+        for (const tab of targets) stopFileWatch(tab.file.path).catch(() => {});
         const keep = get().tabs.find((t) => t.id === tabId);
         set({ tabs: keep ? [keep] : [], activeTabId: keep?.id ?? null });
       },
 
       closeAllTabs: () => {
-        const dirty = get().tabs.filter((t) => isDirty(t));
+        const targets = get().tabs;
+        const dirty = targets.filter((t) => isDirty(t));
         if (dirty.length > 0) {
-          set({ pendingClose: { tabIds: dirty.map((t) => t.id) } });
+          set({
+            pendingClose: {
+              tabIds: dirty.map((t) => t.id),
+              closeTargetIds: targets.map((t) => t.id),
+            },
+          });
           return;
         }
-        for (const tab of get().tabs) stopFileWatch(tab.file.path).catch(() => {});
+        for (const tab of targets) stopFileWatch(tab.file.path).catch(() => {});
         set({ tabs: [], activeTabId: null });
       },
 
@@ -599,26 +634,27 @@ export const useStore = create<AppState>()(
       reloadFile: async (tabId: string) => {
         const tab = get().tabs.find((t) => t.id === tabId);
         if (!tab) return;
+        const prevDraft = tab.draft;
         try {
           const file = await loadFile(tab.file.path);
+          const normPath = toPosix(tab.file.path);
+          const isMatch = (p: string) => toPosix(p) === normPath;
           set((state) => ({
-            tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, file, draft: undefined } : t)),
-            changedFiles: (() => {
-              const next = new Set(state.changedFiles);
-              next.delete(tab.file.path);
-              return next;
-            })(),
-            missingFiles: (() => {
-              const next = new Set(state.missingFiles);
-              next.delete(tab.file.path);
-              return next;
-            })(),
+            tabs: state.tabs.map((t) =>
+              t.id === tabId
+                ? { ...t, file, draft: t.draft !== prevDraft ? t.draft : undefined }
+                : t,
+            ),
+            changedFiles: filterOutPaths(state.changedFiles, isMatch),
+            missingFiles: filterOutPaths(state.missingFiles, isMatch),
           }));
         } catch (e) {
           // External delete: banner instead of a raw error (tab keeps content).
           const gone = !(await fileExists(tab.file.path).catch(() => false));
           if (gone) {
+            const normPath = toPosix(tab.file.path);
             set((state) => ({
+              changedFiles: filterOutPaths(state.changedFiles, (p) => toPosix(p) === normPath),
               missingFiles: new Set(state.missingFiles).add(tab.file.path),
             }));
           } else {
@@ -740,6 +776,8 @@ export const useStore = create<AppState>()(
         const toPrefix = to.endsWith("/") ? to : `${to}/`;
         try {
           await renamePath(from, to);
+          const meta = await getFileMetadata(to).catch(() => null);
+          if (meta) await grantAssetScope(to, meta.is_dir).catch(() => {});
           // Retarget open tabs whose file/folder moved (keeps draft + dirty state),
           // swap their file watch to the new path, and keep expanded dirs open.
           for (const t of get().tabs) {
@@ -858,9 +896,13 @@ export const useStore = create<AppState>()(
           });
           return false;
         }
+        const savedDraft = tab.draft!;
         try {
           stampSelfWrite(tab.file.path);
-          await writeTextFile(tab.file.path, tab.draft!);
+          markTreeRead();
+          await writeTextFile(tab.file.path, savedDraft);
+          const normPath = toPosix(tab.file.path);
+          const isMatch = (p: string) => toPosix(p) === normPath;
           set((state) => ({
             tabs: state.tabs.map((t) =>
               t.id === tabId
@@ -868,14 +910,17 @@ export const useStore = create<AppState>()(
                     ...t,
                     file: {
                       ...t.file,
-                      content: t.draft!,
-                      size: new Blob([t.draft!]).size,
+                      content: savedDraft,
+                      size: new Blob([savedDraft]).size,
                       lossy: false,
                     },
-                    draft: undefined,
+                    // Keep any keystrokes typed while `writeTextFile` awaited.
+                    draft: t.draft !== savedDraft ? t.draft : undefined,
                   }
                 : t,
             ),
+            changedFiles: filterOutPaths(state.changedFiles, isMatch),
+            missingFiles: filterOutPaths(state.missingFiles, isMatch),
             fileError: null,
           }));
           return true;
@@ -910,6 +955,7 @@ export const useStore = create<AppState>()(
         const contents = tab.draft ?? tab.file.content;
         try {
           stampSelfWrite(nextPath);
+          markTreeRead();
           await writeTextFile(nextPath, contents);
           await grantAssetScope(nextPath, false).catch(() => {});
           stopFileWatch(tab.file.path).catch(() => {});
@@ -927,16 +973,25 @@ export const useStore = create<AppState>()(
               return np === oldPosix || np === newPosix;
             };
             return {
-              tabs: state.tabs.map((t) => {
-                if (t.id !== tabId) return t;
-                const previewMode =
-                  file.viewerType === t.file.viewerType
-                    ? t.previewMode
-                    : file.viewerType === "markdown"
-                      ? mdPreview
-                      : undefined;
-                return { ...t, id: nextPath, file, draft: undefined, previewMode };
-              }),
+              tabs: state.tabs
+                // If the destination file was already open in another tab, replace it so IDs stay unique.
+                .filter((t) => t.id === tabId || toPosix(t.file.path) !== newPosix)
+                .map((t) => {
+                  if (t.id !== tabId) return t;
+                  const previewMode =
+                    file.viewerType === t.file.viewerType
+                      ? t.previewMode
+                      : file.viewerType === "markdown"
+                        ? mdPreview
+                        : undefined;
+                  return {
+                    ...t,
+                    id: nextPath,
+                    file,
+                    draft: t.draft !== undefined && t.draft !== contents ? t.draft : undefined,
+                    previewMode,
+                  };
+                }),
               activeTabId: state.activeTabId === tabId ? nextPath : state.activeTabId,
               changedFiles: filterOutPaths(state.changedFiles, isAffected),
               missingFiles: filterOutPaths(state.missingFiles, isAffected),
@@ -981,12 +1036,13 @@ export const useStore = create<AppState>()(
         }
 
         // Drop tabs (only reached when every save succeeded or user chose discard).
-        for (const id of pending.tabIds) {
+        const dropIds = pending.closeTargetIds ?? pending.tabIds;
+        for (const id of dropIds) {
           const tab = get().tabs.find((t) => t.id === id);
           if (tab) stopFileWatch(tab.file.path).catch(() => {});
         }
         set((state) => {
-          const ids = new Set(pending.tabIds);
+          const ids = new Set(dropIds);
           const idx = state.tabs.findIndex((t) => state.activeTabId === t.id);
           const newTabs = state.tabs.filter((t) => !ids.has(t.id));
           let newActive = state.activeTabId;
@@ -1006,7 +1062,11 @@ export const useStore = create<AppState>()(
           set({ updateUnsupported: true, updateError: null });
           return false;
         }
-        if (stagedUpdate && get().updateAvailable) return true;
+        if (updateInFlight) return Boolean(stagedUpdate && get().updateAvailable);
+        if (stagedUpdate && get().updateAvailable) {
+          set({ updateError: null });
+          return true;
+        }
         const update = await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
         if (!update || update.available === false) {
           setStagedUpdate(null, false);
@@ -1045,6 +1105,10 @@ export const useStore = create<AppState>()(
         if (!isTauri() || import.meta.env.DEV || updateInFlight) return;
         updateInFlight = true;
         try {
+          if (!stagedDownloaded && !(await supportsInAppUpdates())) {
+            set({ updateUnsupported: true, updateError: null });
+            return;
+          }
           set({ updateError: null });
           const update = await ensureDownloaded(set);
           if (!update) return;

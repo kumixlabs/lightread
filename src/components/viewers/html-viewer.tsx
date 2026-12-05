@@ -29,6 +29,7 @@ export function HtmlViewer({ content, tabId, draft, readOnly }: HtmlViewerProps)
     <div className="bg-background flex h-full flex-col">
       <div className="border-border flex items-center gap-1 border-b px-3 py-1.5">
         <button
+          type="button"
           onClick={() => setMode("preview")}
           className={cn(
             "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors",
@@ -41,6 +42,7 @@ export function HtmlViewer({ content, tabId, draft, readOnly }: HtmlViewerProps)
           {t("preview")}
         </button>
         <button
+          type="button"
           onClick={() => setMode("source")}
           className={cn(
             "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors",

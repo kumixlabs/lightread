@@ -51,9 +51,9 @@
   - `components/navigation/`: `Toolbar` (`Breadcrumbs`, Open Folder, Open File), `QuickOpen` (`Ctrl+P`), `RecentDialog` (`Ctrl+R`), `ProjectSearch` (`Ctrl+Shift+F`), `FindBar` (`Ctrl+F` / `Ctrl+H`), `Breadcrumbs`.
   - `components/settings/`: `SettingsDialog` (`Ctrl+,`) and `AboutDialog` — language (`en` / `id`), appearance, typography (`fontSize`, `lineHeight`), line numbers, word wrap, auto-refresh, markdown default mode, code theme, update checker, and reset confirmation (`ConfirmDialog`).
   - `components/viewers/`: Router (`viewer-router.tsx`) dispatching `code`, `markdown`, `text`, `csv`, `html`, `svg`, `image`, `media` (video/audio), and `unsupported`.
-  - `lib/file-types/registry.ts`: File extension classification, MIME mapping, and viewer routing.
+  - `lib/file-types/registry.ts`: File extension, dotfile, and named-file classification and viewer routing.
   - `lib/shiki.ts`: Shared Shiki highlighter singleton with lazy language loading and GitHub themes.
-  - `lib/tauri-api.ts`: Typed IPC wrapper over Tauri `invoke`, dialog, and process plugins.
+  - `lib/tauri-api.ts`: Typed IPC wrapper over Tauri `invoke`, dialog, and opener plugins.
 
 # Key Engineering Rules & Invariants
 

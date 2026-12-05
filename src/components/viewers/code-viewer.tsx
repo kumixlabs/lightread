@@ -156,7 +156,7 @@ export function CodeViewer({
     }
   }, [highlighter, highlightFailed, viewContent, language, activeTheme, themeReady, langReady]);
 
-  if (!highlightFailed && !editing && (!highlighter || !themeReady)) {
+  if (!highlightFailed && !editing && (!highlighter || !themeReady || !langReady)) {
     return (
       <div className="text-muted-foreground flex h-full items-center justify-center gap-2 text-sm">
         <div className="border-muted-foreground size-4 animate-spin rounded-full border-2 border-t-transparent" />
