@@ -10,6 +10,7 @@ interface TextEditorProps {
 }
 
 const MAX_MIRROR_CONTENT_LENGTH = 500_000;
+const MAX_MIRROR_LINES = 10_000;
 
 /**
  * Plain notepad-style editing surface with optional synchronized line numbers
@@ -31,9 +32,16 @@ export function TextEditor({ tabId, content, readOnly }: TextEditorProps) {
   const measureRef = useRef<HTMLDivElement>(null);
   const lastClientWidthRef = useRef<number>(0);
 
-  // ponytail: skip overlay mirrors for huge contents (regex + DOM cost);
+  // ponytail: skip overlay mirrors for huge contents/line-counts (regex + DOM/measure cost);
   // if it ever matters, highlight/measure only the visible viewport.
-  const withinMirrorLimit = content.length < MAX_MIRROR_CONTENT_LENGTH;
+  const withinMirrorLimit = useMemo(() => {
+    if (content.length >= MAX_MIRROR_CONTENT_LENGTH) return false;
+    let count = 1;
+    for (let i = 0; i < content.length; i++) {
+      if (content.charCodeAt(i) === 10 && ++count > MAX_MIRROR_LINES) return false;
+    }
+    return true;
+  }, [content]);
   const showHighlight = findOpen && !!findQuery && withinMirrorLimit;
   const showGutter = showLineNumbers && withinMirrorLimit;
   const matches = useMemo(

@@ -187,7 +187,7 @@ const FILE_TYPES: FileTypeDefinition[] = [
   },
   {
     id: "r",
-    extensions: [".r", ".rdata", ".rds"],
+    extensions: [".r"],
     category: "code",
     language: "r",
     viewer: "code",
@@ -238,7 +238,7 @@ const FILE_TYPES: FileTypeDefinition[] = [
   },
   { id: "solidity", extensions: [".sol"], category: "code", language: "solidity", viewer: "code" },
   { id: "vim", extensions: [".vim", ".vimrc"], category: "code", language: "viml", viewer: "code" },
-  { id: "asm", extensions: [".asm", ".s"], category: "code", language: "asm6502", viewer: "code" },
+  { id: "asm", extensions: [".asm", ".s"], category: "code", language: "asm", viewer: "code" },
   {
     id: "nginx",
     extensions: [".nginx", ".nginxconf"],

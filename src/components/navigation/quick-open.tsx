@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 import { Dialog, DialogContent, DialogTitle } from "@kumix/ui/ui/dialog";
 import { Input } from "@kumix/ui/ui/input";
 import { readDirectory } from "@/lib/tauri-api";
-import { cn } from "@/lib/utils";
+import { cn, fuzzyScore } from "@/lib/utils";
 import { markTreeRead, useStore } from "@/stores/app-store";
 import type { FileNode } from "@/types";
 
@@ -22,23 +22,6 @@ function flattenTree(nodes: FileNode[]): FileNode[] {
   };
   walk(nodes);
   return result;
-}
-
-function fuzzyScore(query: string, target: string): number {
-  const q = query.toLowerCase();
-  const t = target.toLowerCase();
-  if (t === q) return 1000;
-  if (t.startsWith(q)) return 500;
-  if (t.includes(q)) return 250;
-  let qi = 0;
-  let score = 0;
-  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-    if (t[ti] === q[qi]) {
-      score += 1;
-      qi++;
-    }
-  }
-  return qi === q.length ? score : -1;
 }
 
 export function QuickOpen() {

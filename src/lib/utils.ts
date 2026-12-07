@@ -41,6 +41,7 @@ export function dirname(path: string): string {
   const normalized = path.replace(/\\/g, "/");
   const idx = normalized.lastIndexOf("/");
   if (idx === -1) return "";
+  if (idx === 0) return "/";
   // Slice the NORMALIZED string — slicing the original leaks a trailing `\`
   // when separator counts differ between the two forms.
   return normalized.slice(0, idx);
@@ -69,14 +70,25 @@ export function relativePath(fullPath: string, basePath: string): string {
  * that escape the root/drive. Sync core shared by markdown links and images.
  */
 export function resolveRelative(currentFilePath: string, link: string): string | null {
-  if (!link || /^(https?|mailto|ftp|asset|data):/i.test(link) || link.startsWith("#")) {
+  if (
+    !link ||
+    link.startsWith("#") ||
+    /^[a-z][a-z0-9+.-]*:/i.test(link) ||
+    /^[a-z]:[\\/]/i.test(link)
+  ) {
     return null;
   }
   const normalizedDir = dirname(currentFilePath).replace(/\\/g, "/");
   const isUnixAbs = normalizedDir.startsWith("/");
   const dirParts = normalizedDir.split("/").filter(Boolean);
-  const normalized = link.replace(/\\/g, "/").split("#")[0].replace(/^\.\//, "");
-  if (normalized.startsWith("/")) return null;
+  let raw = link.replace(/\\/g, "/").split("#")[0].split("?")[0];
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // Keep original string if malformed percent-encoding.
+  }
+  const normalized = raw.replace(/^\.\//, "");
+  if (!normalized || normalized.startsWith("/")) return null;
   const parts = normalized.split("/");
   const resolvedParts = [...dirParts];
   const root = dirParts.length > 0 ? dirParts[0] : null; // Windows drive root like C:
@@ -121,4 +133,22 @@ export function replaceAllMatches(
   if (!query || !content) return content;
   const flags = caseSensitive ? "g" : "gi";
   return content.replace(new RegExp(escapeRegExp(query), flags), () => replacement);
+}
+
+/** Fuzzy match: exact > prefix > substring > subsequence. -1 when no match. */
+export function fuzzyScore(query: string, target: string): number {
+  const q = query.toLowerCase();
+  const t = target.toLowerCase();
+  if (t === q) return 1000;
+  if (t.startsWith(q)) return 500;
+  if (t.includes(q)) return 250;
+  let qi = 0;
+  let score = 0;
+  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+    if (t[ti] === q[qi]) {
+      score += 1;
+      qi++;
+    }
+  }
+  return qi === q.length ? score : -1;
 }

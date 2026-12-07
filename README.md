@@ -8,7 +8,7 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 
 ### Viewing
 
-- **Markdown preview** — GitHub-flavored: Shiki-highlighted code blocks, tables, task lists, local images via asset protocol, hover `#` anchor links, Outline / TOC panel with scroll-spy, collapsible YAML frontmatter. Raw HTML is stripped for safety.
+- **Markdown preview** — GitHub-flavored: Shiki-highlighted code blocks, tables, task lists, local images via asset protocol and remote `https:` images, hover `#` anchor links, Outline / TOC panel with scroll-spy, collapsible YAML frontmatter. Raw HTML is stripped for safety.
 - **Code viewer** — Shiki syntax highlighting (100+ languages, lazy-loaded), themes, line numbers, word wrap. Highlighted view stays read-only, with an **Edit** toggle to switch to plain-text editing.
 - **Customizable typography** — font size (10–28 px) and line height (1.00–3.00) synced across preview, editor, and code viewers.
 - **Code themes** — Shiki color scheme selector (Auto, GitHub Light/Dark, One Dark Pro, Dracula, Nord, Vitesse, Catppuccin, Monokai).
@@ -21,7 +21,7 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 
 ### Editing
 
-- **Notepad-style plain text** for `.md` source, `.txt`, `.log`, `.ini`, `.env` and friends — a native textarea with optional synchronized line numbers and full native undo.
+- **Notepad-style plain text** for `.md` source, `.txt`, `.log`, `.ini`, `.env` and friends (UTF-8 and BOM-marked UTF-16LE/BE) — a native textarea with optional synchronized line numbers and full native undo.
 - **`Ctrl+S`** save (UTF-8), **`Ctrl+Shift+S`** Save As, dirty indicator (`•`) on tabs, unsaved-change prompts on close/exit.
 - **Find & Replace** (`Ctrl+F` / `Ctrl+H`) with match case and replace-all.
 - **External changes** — auto-reload when clean; Reload/Keep-mine banner when you have unsaved edits. Your input is never lost.

@@ -24,7 +24,7 @@ function convertNode(entry: RustFileEntry): FileNode {
   };
 }
 
-export async function readDirectory(path: string, maxDepth: number = 1): Promise<FileNode[]> {
+export async function readDirectory(path: string, maxDepth: number = 0): Promise<FileNode[]> {
   const entries = await invoke<RustFileEntry[]>("read_directory", { path, depth: 0, maxDepth });
   return entries.map(convertNode);
 }

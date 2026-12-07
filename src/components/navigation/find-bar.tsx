@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@kumix/ui/ui/button";
 import { Input } from "@kumix/ui/ui/input";
 import { cn, findMatches, replaceAllMatches } from "@/lib/utils";
-import { useStore } from "@/stores/app-store";
+import { canFindInTab, useStore } from "@/stores/app-store";
 
 export function FindBar() {
   const t = useTranslations("FindBar");
@@ -26,6 +26,7 @@ export function FindBar() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
+  const searchable = canFindInTab(activeTab);
   const content = activeTab ? (activeTab.draft ?? activeTab.file.content) : "";
   const canEditActiveSurface =
     !!activeTab &&
@@ -33,10 +34,10 @@ export function FindBar() {
     !activeTab.file.truncated &&
     (activeTab.file.viewerType === "text" ||
       (activeTab.file.viewerType === "code" && Boolean(activeTab.editMode)) ||
-      ((activeTab.file.viewerType === "markdown" ||
-        activeTab.file.viewerType === "html" ||
-        activeTab.file.viewerType === "svg" ||
-        activeTab.file.viewerType === "csv") &&
+      ((activeTab.file.viewerType === "html" || activeTab.file.viewerType === "svg") &&
+        activeTab.previewMode === false &&
+        Boolean(activeTab.editMode)) ||
+      ((activeTab.file.viewerType === "markdown" || activeTab.file.viewerType === "csv") &&
         activeTab.previewMode === false));
   const canReplace = canEditActiveSurface;
 
@@ -52,13 +53,17 @@ export function FindBar() {
   }, [matches, currentIndex, setCurrentIndex]);
 
   useEffect(() => {
-    if (findOpen) {
+    if (findOpen && !searchable) setFindOpen(false);
+  }, [findOpen, searchable, setFindOpen]);
+
+  useEffect(() => {
+    if (findOpen && searchable) {
       requestAnimationFrame(() => {
         inputRef.current?.focus();
         inputRef.current?.select();
       });
     }
-  }, [findOpen]);
+  }, [findOpen, searchable]);
 
   useEffect(() => {
     const onFocusFind = () => {
@@ -157,7 +162,7 @@ export function FindBar() {
     }
   };
 
-  if (!findOpen) return null;
+  if (!findOpen || !searchable) return null;
 
   return (
     <div className="animate-fade-in border-border bg-background/95 absolute top-3 right-3 z-30 flex flex-col items-start gap-1 rounded-lg border p-1 shadow-lg backdrop-blur">

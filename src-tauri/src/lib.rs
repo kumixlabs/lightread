@@ -20,6 +20,21 @@ fn is_portable_windows_exe(exe: &std::path::Path, pkg_name: &str) -> bool {
     has_marker || has_portable_suffix
 }
 
+/// Toggle DevTools in debug builds (`browserAcceleratorKeys: false` suppresses WebView2's built-in F12).
+#[tauri::command]
+fn toggle_devtools(window: tauri::WebviewWindow) {
+    #[cfg(debug_assertions)]
+    {
+        if window.is_devtools_open() {
+            window.close_devtools();
+        } else {
+            window.open_devtools();
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = window;
+}
+
 /// Returns whether this build supports in-app updates (disabled in debug, non-AppImage Linux, or `.portable` / `-portable.exe` Windows builds).
 #[tauri::command]
 fn supports_in_app_updates() -> bool {
@@ -153,6 +168,7 @@ pub fn run() {
             watchers::stop_all_watches,
             search::search_in_project,
             supports_in_app_updates,
+            toggle_devtools,
             snap_layout::set_maximize_button_rect,
             window_state::reset_window_state,
         ])
@@ -205,7 +221,10 @@ mod tests {
     #[test]
     fn test_is_portable_windows_exe_by_suffix_and_marker() {
         let pkg = env!("CARGO_PKG_NAME");
-        let portable_exe = PathBuf::from("C:/Downloads/LightRead-0.3.3-windows-x64-portable.exe");
+        let portable_exe = PathBuf::from(format!(
+            "C:/Downloads/LightRead-{}-windows-x64-portable.exe",
+            env!("CARGO_PKG_VERSION")
+        ));
         assert!(is_portable_windows_exe(&portable_exe, pkg));
 
         let temp_dir =

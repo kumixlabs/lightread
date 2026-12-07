@@ -163,7 +163,7 @@ export default function App() {
       if (s.sessionActive && useStore.getState().tabs.some((t) => t.id === s.sessionActive)) {
         useStore.setState({ activeTabId: s.sessionActive });
       }
-      useStore.setState({ fileError: null });
+      useStore.setState({ fileError: null, sessionRestored: true });
     })();
     return () => {
       cancelled = true;
@@ -174,6 +174,7 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
+    let cancelled = false;
     listen<string[]>("single-instance", async (e) => {
       // argv from second instance includes binary path at index 0, so skip argv[0]
       const args = e.payload.slice(1);
@@ -186,9 +187,13 @@ export default function App() {
         useStore.getState().openFile(targetPath);
       }
     }).then((fn) => {
-      unlisten = fn;
+      if (cancelled) fn();
+      else unlisten = fn;
     });
-    return () => unlisten?.();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   // macOS: Finder "Open with LightRead" while running (single-instance plugin
@@ -196,6 +201,7 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
+    let cancelled = false;
     listen<string[]>("mac-open", async (e) => {
       for (const p of e.payload) {
         const meta = await getFileMetadata(p).catch(() => null);
@@ -206,9 +212,13 @@ export default function App() {
         }
       }
     }).then((fn) => {
-      unlisten = fn;
+      if (cancelled) fn();
+      else unlisten = fn;
     });
-    return () => unlisten?.();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   // Intercept window close: prompt for unsaved tabs before exit.

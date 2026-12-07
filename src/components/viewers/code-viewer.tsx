@@ -11,6 +11,8 @@ import { CORE_LANGS, ensureLang, ensureTheme, getHighlighter } from "@/lib/shiki
 import { cn } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
+const MAX_HIGHLIGHT_LENGTH = 500_000;
+
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -75,17 +77,19 @@ export function CodeViewer({
     return draft ?? content;
   }, [language, draft, content]);
   const editContent = draft ?? content;
+  const tooLargeToHighlight = viewContent.length >= MAX_HIGHLIGHT_LENGTH;
 
   useEffect(() => {
+    if (tooLargeToHighlight) return;
     getHighlighter()
       .then(setHighlighter)
       .catch(() => setHighlightFailed(true));
-  }, []);
+  }, [tooLargeToHighlight]);
 
   const activeTheme = codeTheme === "auto" ? (isDark ? "github-dark" : "github-light") : codeTheme;
 
   useEffect(() => {
-    if (!highlighter) return;
+    if (!highlighter || tooLargeToHighlight) return;
     if (activeTheme === "github-dark" || activeTheme === "github-light") {
       setThemeReady(true);
       return;
@@ -98,10 +102,10 @@ export function CodeViewer({
     return () => {
       alive = false;
     };
-  }, [highlighter, activeTheme]);
+  }, [highlighter, activeTheme, tooLargeToHighlight]);
 
   useEffect(() => {
-    if (!highlighter) return;
+    if (!highlighter || tooLargeToHighlight) return;
     if (CORE_LANGS.includes(language)) {
       setLangReady(true);
       return;
@@ -114,10 +118,10 @@ export function CodeViewer({
     return () => {
       alive = false;
     };
-  }, [highlighter, language]);
+  }, [highlighter, language, tooLargeToHighlight]);
 
   const { lines } = useMemo(() => {
-    if (highlightFailed)
+    if (highlightFailed || tooLargeToHighlight)
       return {
         lines: viewContent
           .split("\n")
@@ -154,9 +158,23 @@ export function CodeViewer({
           .map((l, i) => ({ num: i + 1, html: escapeHtml(l) || "&#8203;" })),
       };
     }
-  }, [highlighter, highlightFailed, viewContent, language, activeTheme, themeReady, langReady]);
+  }, [
+    highlighter,
+    highlightFailed,
+    tooLargeToHighlight,
+    viewContent,
+    language,
+    activeTheme,
+    themeReady,
+    langReady,
+  ]);
 
-  if (!highlightFailed && !editing && (!highlighter || !themeReady || !langReady)) {
+  if (
+    !highlightFailed &&
+    !tooLargeToHighlight &&
+    !editing &&
+    (!highlighter || !themeReady || !langReady)
+  ) {
     return (
       <div className="text-muted-foreground flex h-full items-center justify-center gap-2 text-sm">
         <div className="border-muted-foreground size-4 animate-spin rounded-full border-2 border-t-transparent" />

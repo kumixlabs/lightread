@@ -14,7 +14,10 @@ interface MediaViewerProps {
 
 export function MediaViewer({ file }: MediaViewerProps) {
   const t = useTranslations("Viewer");
-  const src = useMemo(() => convertFileSrc(file.path), [file.path]);
+  const src = useMemo(
+    () => `${convertFileSrc(file.path)}?v=${file.modified ?? file.size}`,
+    [file.path, file.modified, file.size],
+  );
   const [error, setError] = useState<string | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset media decode error when file reloads

@@ -38,12 +38,12 @@
   - `config.json`: App store state (settings, recents, session).
   - `window-state.json`: Window dimensions, position coordinates, and maximized state.
 - **Rust Backend (`src-tauri/src/`)**:
-  - `filesystem.rs`: UTF-8 and lossy text read/write, directory enumeration, metadata, create, rename, trash deletion (`delete_path` via OS trash), dynamic asset scoping, app config read/write.
+  - `filesystem.rs`: async (`spawn_blocking`) UTF-8, BOM-marked UTF-16LE/BE, and lossy text read/write, directory enumeration (zero-syscall sort, single-level lazy expansion), metadata, create, rename, trash deletion (`delete_path` via OS trash), dynamic asset scoping, serialized/atomic app config read/write.
   - `window_state.rs`: Window geometry tracking, auto-save on resize/move (debounced), flush on close/exit, multi-monitor bounds validation, startup restore, and reset.
-  - `watchers.rs`: Recursive workspace filesystem watcher and single-file watcher using `notify-debouncer-mini`.
-  - `search.rs`: Non-blocking project search (`tauri::async_runtime::spawn_blocking`) with symlink cycle guard (`HashSet<PathBuf>`).
+  - `watchers.rs`: Async recursive workspace filesystem watcher (ignoring `.git`/`node_modules`/`target`/etc.) and single-file watcher using `notify-debouncer-mini`.
+  - `search.rs`: Non-blocking project search (`tauri::async_runtime::spawn_blocking`) with UTF-16LE/BE decoding, 8 KB binary sniff, and symlink cycle guard (`HashSet<PathBuf>`).
   - `snap_layout.rs`: Win32 caption Snap Layout hit-testing for the frameless Windows shell.
-  - `lib.rs`: Tauri builder, plugin registrations, invoke handler setup, single-instance enforcement, updater eligibility check, and window lifecycle hooks.
+  - `lib.rs`: Tauri builder, plugin registrations, invoke handler setup, single-instance enforcement, updater eligibility check, debug `toggle_devtools`, and window lifecycle hooks.
 - **Frontend Architecture (`src/`)**:
   - `components/layout/`: `AppShell`, `TitleBar` (app branding, sidebar toggle, theme cycle, utility menu, update CTA, and Windows window controls), `Sidebar`, `WelcomeScreen`.
   - `components/explorer/`: Custom recursive `FileTree` and `FileTreeNode` (lazy children per folder, inline rename/create inputs, motion animations, context menus). Do NOT replace with generic declarative tree components.

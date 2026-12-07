@@ -1,6 +1,7 @@
+use std::io::Read;
 use std::path::Path;
 
-use crate::filesystem::{is_binary_start, should_ignore};
+use crate::filesystem::{decode_utf16, is_binary_start, should_ignore};
 
 #[derive(serde::Serialize)]
 pub struct SearchMatch {
@@ -71,13 +72,18 @@ fn search_dir(
         }
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
-        let is_dir = path.is_dir();
+        let (is_dir, is_symlink) = match entry.file_type() {
+            Ok(ft) if !ft.is_symlink() => (ft.is_dir(), false),
+            _ => (path.is_dir(), true),
+        };
         // Match the tree: skip ignored directories only — dotfiles (.env,
         // .github, .gitignore) are visible in the tree and stay searchable.
         if is_dir && should_ignore(&name) {
             continue;
         }
         if is_dir {
+            // Canonicalize every visited directory so symlinks back to a non-symlink
+            // subdirectory match `seen` and never duplicate search results.
             let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
             if seen.insert(canon) {
                 search_dir(
@@ -91,9 +97,14 @@ fn search_dir(
                 );
             }
         } else {
-            let metadata = match entry.metadata() {
-                Ok(m) => m,
-                Err(_) => continue,
+            // Follow symlinks for file size so large linked files cannot bypass the 5 MB cap.
+            let metadata = if is_symlink {
+                std::fs::metadata(&path)
+            } else {
+                entry.metadata()
+            };
+            let Ok(metadata) = metadata else {
+                continue;
             };
             if metadata.len() > 5 * 1024 * 1024 {
                 continue;
@@ -118,14 +129,27 @@ fn search_file(
     results: &mut Vec<SearchMatch>,
     max_results: usize,
 ) {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
         Err(_) => return,
     };
-    if is_binary_start(&bytes) {
+    let mut header = [0u8; 8192];
+    let n = match file.read(&mut header) {
+        Ok(n) => n,
+        Err(_) => return,
+    };
+    if is_binary_start(&header[..n]) {
         return;
     }
-    let content = String::from_utf8_lossy(&bytes);
+    let mut bytes = header[..n].to_vec();
+    if n == header.len() && file.read_to_end(&mut bytes).is_err() {
+        return;
+    }
+    // UTF-16 files (Windows logs) decode; strip UTF-8 BOM on line 1; everything else stays lossy UTF-8.
+    let content = decode_utf16(&bytes, true).unwrap_or_else(|| {
+        let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+        String::from_utf8_lossy(slice).into_owned()
+    });
     for (line_num, line) in content.lines().enumerate() {
         if results.len() >= max_results {
             return;
@@ -236,5 +260,39 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert!(results[0].text.ends_with("..."));
         assert!(results[0].text.len() <= 303);
+    }
+
+    #[test]
+    fn test_search_decodes_utf16_and_strips_utf8_bom() {
+        let dir = TempDir::new("search_encoding");
+        let utf16_file = dir.0.join("win.log");
+        let mut utf16_bytes = vec![0xFFu8, 0xFE];
+        for unit in "hello needle".encode_utf16() {
+            utf16_bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        std::fs::write(&utf16_file, utf16_bytes).unwrap();
+
+        let bom_file = dir.0.join("bom.txt");
+        let mut bom_bytes = vec![0xEFu8, 0xBB, 0xBF];
+        bom_bytes.extend_from_slice(b"needle-start");
+        std::fs::write(&bom_file, bom_bytes).unwrap();
+
+        let mut results = Vec::new();
+        let mut seen = HashSet::new();
+        search_dir(
+            &dir.0,
+            "needle",
+            "needle",
+            false,
+            &mut results,
+            10,
+            &mut seen,
+        );
+        assert_eq!(results.len(), 2);
+        let bom_match = results
+            .iter()
+            .find(|r| r.path.ends_with("bom.txt"))
+            .unwrap();
+        assert_eq!(bom_match.text, "needle-start");
     }
 }

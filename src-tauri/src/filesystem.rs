@@ -42,8 +42,50 @@ pub fn should_ignore(name: &str) -> bool {
     IGNORED_DIRS.contains(&name)
 }
 
+/// BOM-marked UTF-16 (LE/BE) — the Windows default for PowerShell 5.1
+/// `Out-File` and `.reg` exports. UTF-32LE shares the `FF FE` prefix, so it is
+/// excluded here and left to the binary heuristic.
+pub fn is_utf16(bytes: &[u8]) -> bool {
+    (bytes.starts_with(&[0xFF, 0xFE]) && !bytes.starts_with(&[0xFF, 0xFE, 0, 0]))
+        || bytes.starts_with(&[0xFE, 0xFF])
+}
+
+/// Decode BOM-marked UTF-16 to UTF-8; `None` when the input has no UTF-16 BOM.
+/// Saving such a file converts it to UTF-8 (the editor only writes UTF-8).
+pub fn decode_utf16(bytes: &[u8], lossy: bool) -> Option<String> {
+    let (body, big_endian) = if bytes.starts_with(&[0xFE, 0xFF]) {
+        (&bytes[2..], true)
+    } else if is_utf16(bytes) {
+        (&bytes[2..], false)
+    } else {
+        return None;
+    };
+    let (chunks, rem) = body.as_chunks::<2>();
+    if !lossy && !rem.is_empty() {
+        return None;
+    }
+    let mut units: Vec<u16> = chunks
+        .iter()
+        .map(|c| {
+            if big_endian {
+                u16::from_be_bytes(*c)
+            } else {
+                u16::from_le_bytes(*c)
+            }
+        })
+        .collect();
+    if lossy {
+        if !rem.is_empty() {
+            units.push(0xFFFD);
+        }
+        Some(String::from_utf16_lossy(&units))
+    } else {
+        String::from_utf16(&units).ok()
+    }
+}
+
 pub fn is_binary_start(bytes: &[u8]) -> bool {
-    if bytes.is_empty() {
+    if bytes.is_empty() || is_utf16(bytes) {
         return false;
     }
     if bytes.starts_with(&[0xFF, 0xD8])
@@ -69,64 +111,95 @@ pub fn is_binary_start(bytes: &[u8]) -> bool {
 }
 
 #[tauri::command]
-pub fn read_text_file(path: String) -> Result<String, String> {
-    let path = Path::new(&path);
-    let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if metadata.len() > MAX_TEXT_SIZE {
-        return Err(format!(
-            "File too large: {} MB (max {} MB)",
-            metadata.len() / 1024 / 1024,
-            MAX_TEXT_SIZE / 1024 / 1024
-        ));
-    }
-    let mut bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    if is_binary_start(&bytes) {
-        return Err("binary_file".to_string());
-    }
-    // Strip UTF-8 BOM so editors/previews never see a stray U+FEFF.
-    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        bytes.drain(0..3);
-    }
-    String::from_utf8(bytes).map_err(|_| "encoding_error".to_string())
-}
-
-#[tauri::command]
-pub fn read_text_file_lossy(path: String) -> Result<String, String> {
-    let path = Path::new(&path);
-    let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if metadata.len() > MAX_TEXT_SIZE {
-        return Err("File too large".to_string());
-    }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return Ok(String::from_utf8_lossy(&bytes[3..]).into_owned());
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-#[tauri::command]
-pub fn write_text_file(path: String, contents: String) -> Result<(), String> {
-    // Write-then-rename: a crash mid-write never truncates the original file.
-    let tmp = format!("{path}.lightread.tmp");
-    std::fs::write(&tmp, contents.as_bytes()).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
+pub async fn read_text_file(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+        if metadata.len() > MAX_TEXT_SIZE {
+            return Err(format!(
+                "File too large: {} MB (max {} MB)",
+                metadata.len() / 1024 / 1024,
+                MAX_TEXT_SIZE / 1024 / 1024
+            ));
+        }
+        let mut bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        if is_binary_start(&bytes) {
+            return Err("binary_file".to_string());
+        }
+        if let Some(text) = decode_utf16(&bytes, false) {
+            return Ok(text);
+        }
+        // Strip UTF-8 BOM so editors/previews never see a stray U+FEFF.
+        if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            bytes.drain(0..3);
+        }
+        String::from_utf8(bytes).map_err(|_| "encoding_error".to_string())
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn read_directory(path: String, depth: u32, max_depth: u32) -> Result<Vec<FileEntry>, String> {
-    let dir = Path::new(&path);
-    if !dir.is_dir() {
-        return Err("Not a directory".to_string());
-    }
-    // Canonicalize to detect symlink cycles: if a symlink points back to an
-    // ancestor we've already visited, skip it to avoid infinite recursion.
-    let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let mut seen = std::collections::HashSet::new();
-    seen.insert(canonical);
-    read_directory_inner(dir, depth, max_depth, &mut seen)
+pub async fn read_text_file_lossy(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+        if metadata.len() > MAX_TEXT_SIZE {
+            return Err("File too large".to_string());
+        }
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        if let Some(text) = decode_utf16(&bytes, true) {
+            return Ok(text);
+        }
+        if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            return Ok(String::from_utf8_lossy(&bytes[3..]).into_owned());
+        }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn write_text_file(path: String, contents: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Write-then-rename: a crash mid-write never truncates the original file.
+        let tmp = format!("{path}.lightread.tmp");
+        std::fs::write(&tmp, contents.as_bytes()).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })?;
+        std::fs::rename(&tmp, &path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn read_directory(
+    path: String,
+    depth: u32,
+    max_depth: u32,
+) -> Result<Vec<FileEntry>, String> {
+    // Offload directory traversal to a blocking thread so opening large folders
+    // never stalls the Tauri UI/event loop thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = Path::new(&path);
+        if !dir.is_dir() {
+            return Err("Not a directory".to_string());
+        }
+        // Canonicalize to detect symlink cycles: if a symlink points back to an
+        // ancestor we've already visited, skip it to avoid infinite recursion.
+        let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(canonical);
+        read_directory_inner(dir, depth, max_depth, &mut seen)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn read_directory_inner(
@@ -135,42 +208,59 @@ fn read_directory_inner(
     max_depth: u32,
     seen: &mut std::collections::HashSet<std::path::PathBuf>,
 ) -> Result<Vec<FileEntry>, String> {
-    let mut entries: Vec<FileEntry> = Vec::new();
+    struct RawEntry {
+        name: String,
+        path: std::path::PathBuf,
+        is_dir: bool,
+        size: u64,
+    }
 
     let read_dir = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
-    let mut all_entries: Vec<_> = read_dir.filter_map(|e| e.ok()).collect();
-    all_entries.sort_by(|a, b| {
-        let a_is_dir = a.path().is_dir();
-        let b_is_dir = b.path().is_dir();
-        match (a_is_dir, b_is_dir) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
-            _ => {
-                let a_name = a.file_name();
-                let b_name = b.file_name();
-                natural_cmp(&a_name.to_string_lossy(), &b_name.to_string_lossy())
-            }
-        }
-    });
+    let mut raw_entries: Vec<RawEntry> = Vec::new();
 
-    for entry in all_entries {
+    for entry in read_dir.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let entry_path = entry.path();
-        let is_dir = entry_path.is_dir();
+        // Use cached OS file_type from read_dir when not a symlink (zero extra syscalls);
+        // follow symlinks via Path::is_dir so linked directories remain expandable.
+        let is_dir = match entry.file_type() {
+            Ok(ft) if !ft.is_symlink() => ft.is_dir(),
+            _ => entry_path.is_dir(),
+        };
         // The ignore list is directory names; plain files named "dist"/"target"
         // stay visible so the tree never hides real files.
         if is_dir && should_ignore(&name) {
             continue;
         }
-        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        let size = if is_dir {
+            0
+        } else {
+            entry.metadata().map(|m| m.len()).unwrap_or(0)
+        };
+        raw_entries.push(RawEntry {
+            name,
+            path: entry_path,
+            is_dir,
+            size,
+        });
+    }
 
-        let children = if is_dir && depth < max_depth {
+    raw_entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => natural_cmp(&a.name, &b.name),
+    });
+
+    let mut entries = Vec::with_capacity(raw_entries.len());
+    for entry in raw_entries {
+        let children = if entry.is_dir && depth < max_depth {
             // Symlink cycle detection: skip if canonical path already visited.
-            let canon = entry_path
+            let canon = entry
+                .path
                 .canonicalize()
-                .unwrap_or_else(|_| entry_path.clone());
+                .unwrap_or_else(|_| entry.path.clone());
             if seen.insert(canon) {
-                read_directory_inner(&entry_path, depth + 1, max_depth, seen).ok()
+                read_directory_inner(&entry.path, depth + 1, max_depth, seen).ok()
             } else {
                 None // symlink cycle — skip
             }
@@ -179,10 +269,10 @@ fn read_directory_inner(
         };
 
         entries.push(FileEntry {
-            name,
-            path: entry_path.to_string_lossy().into_owned(),
-            is_dir,
-            size,
+            name: entry.name,
+            path: entry.path.to_string_lossy().into_owned(),
+            is_dir: entry.is_dir,
+            size: entry.size,
             children,
         });
     }
@@ -191,31 +281,35 @@ fn read_directory_inner(
 }
 
 #[tauri::command]
-pub fn get_file_metadata(path: String) -> Result<FileMetadata, String> {
-    let path = Path::new(&path);
-    let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+pub async fn get_file_metadata(path: String) -> Result<FileMetadata, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
 
-    let is_binary = if metadata.is_dir() {
-        false
-    } else {
-        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        let mut reader = std::io::BufReader::new(file);
-        let mut buf = [0u8; 8192];
-        let n = reader.read(&mut buf).unwrap_or(0);
-        is_binary_start(&buf[..n])
-    };
+        let is_binary = if metadata.is_dir() {
+            false
+        } else {
+            let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+            let mut reader = std::io::BufReader::new(file);
+            let mut buf = [0u8; 8192];
+            let n = reader.read(&mut buf).unwrap_or(0);
+            is_binary_start(&buf[..n])
+        };
 
-    Ok(FileMetadata {
-        size: metadata.len(),
-        is_dir: metadata.is_dir(),
-        is_binary,
-        modified: metadata
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs_f64()),
-        extension: path.extension().map(|e| e.to_string_lossy().into_owned()),
+        Ok(FileMetadata {
+            size: metadata.len(),
+            is_dir: metadata.is_dir(),
+            is_binary,
+            modified: metadata
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs_f64()),
+            extension: path.extension().map(|e| e.to_string_lossy().into_owned()),
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -256,8 +350,10 @@ pub fn rename_path(from: String, to: String) -> Result<(), String> {
 
 /// Move a file or directory to the OS trash (recoverable delete).
 #[tauri::command]
-pub fn delete_path(path: String) -> Result<(), String> {
-    trash::delete(&path).map_err(|e| e.to_string())
+pub async fn delete_path(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || trash::delete(&path).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Grant asset-protocol scope for a user-opened file/folder. Static scopes
@@ -281,47 +377,64 @@ fn get_lightread_config_path(app: &tauri::AppHandle) -> Result<std::path::PathBu
     Ok(base.join("lightread").join("config.json"))
 }
 
-/// Read app configuration JSON from standard OS config directory.
-#[tauri::command]
-pub fn read_app_config(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    use tauri::Manager;
-    let config_path = get_lightread_config_path(&app)?;
-    if !config_path.exists() {
-        // Fallback migration: check old LightRead or com.lightread.app dir if exists
-        let old_candidates = [
-            app.path()
-                .config_dir()
-                .map(|b| b.join("LightRead").join("config.json")),
-            app.path().app_config_dir().map(|b| b.join("config.json")),
-        ];
-        for candidate in old_candidates.into_iter().flatten() {
-            if candidate.exists() {
-                if let Ok(content) = std::fs::read_to_string(&candidate) {
-                    let _ = write_app_config(app, content.clone());
-                    return Ok(Some(content));
-                }
-            }
-        }
-        return Ok(None);
-    }
-    std::fs::read_to_string(&config_path)
-        .map(Some)
-        .map_err(|e| e.to_string())
-}
+// Serialize config.json temp-file writes across async tasks so concurrent saves never collide.
+static CONFIG_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Write app configuration JSON to standard OS config directory.
-#[tauri::command]
-pub fn write_app_config(app: tauri::AppHandle, content: String) -> Result<(), String> {
-    let config_path = get_lightread_config_path(&app)?;
+fn write_app_config_sync(app: &tauri::AppHandle, content: &str) -> Result<(), String> {
+    let _guard = CONFIG_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    let config_path = get_lightread_config_path(app)?;
     if let Some(parent) = config_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let tmp = config_path.with_extension("json.tmp");
-    std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, content).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })?;
     std::fs::rename(&tmp, &config_path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
     })
+}
+
+/// Read app configuration JSON from standard OS config directory.
+#[tauri::command]
+pub async fn read_app_config(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let config_path = get_lightread_config_path(&app)?;
+        if !config_path.exists() {
+            // Fallback migration: check old LightRead or com.lightread.app dir if exists
+            let old_candidates = [
+                app.path()
+                    .config_dir()
+                    .map(|b| b.join("LightRead").join("config.json")),
+                app.path().app_config_dir().map(|b| b.join("config.json")),
+            ];
+            for candidate in old_candidates.into_iter().flatten() {
+                if candidate.exists() {
+                    if let Ok(content) = std::fs::read_to_string(&candidate) {
+                        let _ = write_app_config_sync(&app, &content);
+                        return Ok(Some(content));
+                    }
+                }
+            }
+            return Ok(None);
+        }
+        std::fs::read_to_string(&config_path)
+            .map(Some)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Write app configuration JSON to standard OS config directory.
+#[tauri::command]
+pub async fn write_app_config(app: tauri::AppHandle, content: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || write_app_config_sync(&app, &content))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Natural sort comparison (alphanumeric/human sorting).
@@ -387,6 +500,55 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_utf16_decoded_as_text() {
+        let le = [0xFF, 0xFE, b'H', 0, b'i', 0, 0xE9, 0x00];
+        assert!(is_utf16(&le));
+        assert!(!is_binary_start(&le));
+        assert_eq!(decode_utf16(&le, false).as_deref(), Some("Hi\u{E9}"));
+        let be = [0xFE, 0xFF, 0, b'H', 0, b'i'];
+        assert_eq!(decode_utf16(&be, false).as_deref(), Some("Hi"));
+        assert_eq!(decode_utf16(&be, true).as_deref(), Some("Hi"));
+        assert!(decode_utf16(b"plain", false).is_none());
+        assert!(!is_utf16(b"plain"));
+        // UTF-32LE shares the UTF-16LE BOM prefix: stays binary.
+        assert!(is_binary_start(&[0xFF, 0xFE, 0, 0, 0x48]));
+        // Odd trailing byte: strict rejects so caller can prompt lossy; lossy keeps replacement char.
+        let odd_le = [0xFF, 0xFE, b'H', 0, b'i', 0, 0x41];
+        assert!(decode_utf16(&odd_le, false).is_none());
+        assert_eq!(decode_utf16(&odd_le, true).as_deref(), Some("Hi\u{FFFD}"));
+    }
+
+    #[test]
+    fn test_read_directory_inner_lazy_depth_and_ignore() {
+        let root =
+            std::env::temp_dir().join(format!("lightread_readdir_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        std::fs::write(root.join("src/main.ts"), b"hi").unwrap();
+        std::fs::write(root.join("note10.txt"), b"10").unwrap();
+        std::fs::write(root.join("note2.txt"), b"2").unwrap();
+        std::fs::write(root.join("node_modules/keep_out.txt"), b"x").unwrap();
+
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(root.canonicalize().unwrap());
+        let shallow = read_directory_inner(&root, 0, 0, &mut seen).unwrap();
+        let names: Vec<_> = shallow.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, vec!["src", "note2.txt", "note10.txt"]);
+        assert!(shallow[0].children.is_none());
+
+        let mut seen_deep = std::collections::HashSet::new();
+        seen_deep.insert(root.canonicalize().unwrap());
+        let deep = read_directory_inner(&root, 0, 1, &mut seen_deep).unwrap();
+        assert_eq!(
+            deep[0].children.as_ref().map(|c| c[0].name.as_str()),
+            Some("main.ts")
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn test_natural_sort_ordering() {

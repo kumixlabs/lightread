@@ -40,6 +40,9 @@ let checkImpl: () => Promise<{
   close: () => Promise<void>;
 } | null> = async () => null;
 let relaunchImpl = async () => {};
+let startFileWatchImpl = async (_path: string, _recursive?: boolean): Promise<void> => {};
+let stopAllWatchesImpl = async (): Promise<void> => {};
+let readDirectoryImpl = async (_path: string, _maxDepth?: number) => [] as [];
 
 mock.module("@tauri-apps/plugin-process", () => ({
   exit: async () => {},
@@ -51,7 +54,7 @@ mock.module("@tauri-apps/plugin-updater", () => ({
 }));
 
 mock.module("@/lib/tauri-api", () => ({
-  readDirectory: async () => [],
+  readDirectory: (path: string, maxDepth?: number) => readDirectoryImpl(path, maxDepth),
   readTextFile: async () => "",
   readTextFileLossy: async () => "",
   getFileMetadata: async () => ({
@@ -64,13 +67,13 @@ mock.module("@/lib/tauri-api", () => ({
   fileExists: async () => true,
   getCliArgs: async () => [],
   grantAssetScope: async () => {},
-  startFileWatch: async () => {},
+  startFileWatch: (path: string, recursive?: boolean) => startFileWatchImpl(path, recursive),
   createFile: async () => {},
   createDir: async () => {},
   renamePath: async () => {},
   deletePath: async () => {},
   stopFileWatch: async () => {},
-  stopAllWatches: async () => {},
+  stopAllWatches: () => stopAllWatchesImpl(),
   searchInProject: async () => [],
   writeTextFile: (path: string, contents: string) => writeTextFileImpl(path, contents),
   pickFile: async () => null,
@@ -85,7 +88,9 @@ mock.module("@/lib/tauri-api", () => ({
   loadFile: async (path: string) => loadFileImpl(path),
 }));
 
-const { DEFAULT_SETTINGS, DIRTY_UPDATE_ERROR, useStore } = await import("./app-store");
+const { canFindInTab, DEFAULT_SETTINGS, DIRTY_UPDATE_ERROR, useStore } = await import(
+  "./app-store"
+);
 
 function makeFile(path: string, overrides: Partial<LoadedFile> = {}): LoadedFile {
   return {
@@ -117,6 +122,9 @@ describe("app-store save, close, and watcher invariants", () => {
     writeTextFileImpl = async () => {};
     pickSavePathImpl = async () => null;
     loadFileImpl = (path: string) => makeFile(path);
+    startFileWatchImpl = async () => {};
+    stopAllWatchesImpl = async () => {};
+    readDirectoryImpl = async () => [];
     isTauriVal = false;
     checkImpl = async () => null;
     relaunchImpl = async () => {};
@@ -456,5 +464,111 @@ describe("app-store save, close, and watcher invariants", () => {
       useStore.getState().openFile("D:/ws/same.ts", { recordRecent: false }),
     ]);
     expect(useStore.getState().tabs.length).toBe(1);
+  });
+
+  it("clears stale changedFiles and missingFiles when tabs close or reopen", async () => {
+    seedTab({ id: "D:/ws/stale.ts", file: makeFile("D:/ws/stale.ts") });
+    useStore.setState({
+      changedFiles: new Set(["D:/ws/stale.ts"]),
+      missingFiles: new Set(["D:/ws/stale.ts"]),
+    });
+
+    useStore.getState().closeTab("D:/ws/stale.ts");
+    expect(useStore.getState().changedFiles.size).toBe(0);
+    expect(useStore.getState().missingFiles.size).toBe(0);
+
+    // Reopening also clears any lingering flags matching the file path.
+    useStore.setState({
+      changedFiles: new Set(["D:/ws/reopen.ts"]),
+      missingFiles: new Set(["D:/ws/reopen.ts"]),
+    });
+    await useStore.getState().openFile("D:/ws/reopen.ts", { recordRecent: false });
+    expect(useStore.getState().changedFiles.has("D:/ws/reopen.ts")).toBe(false);
+    expect(useStore.getState().missingFiles.has("D:/ws/reopen.ts")).toBe(false);
+  });
+
+  it("serializes openFolder watcher teardown/setup and ignores stale folder loads", async () => {
+    const events: string[] = [];
+    let releaseFirstRead!: () => void;
+    readDirectoryImpl = (path: string) => {
+      if (path === "D:/ws/first") {
+        return new Promise<[]>((resolve) => {
+          releaseFirstRead = () => resolve([]);
+        });
+      }
+      return Promise.resolve([]);
+    };
+    stopAllWatchesImpl = async () => {
+      events.push("stopAll");
+    };
+    startFileWatchImpl = async (path: string) => {
+      events.push(`start:${path}`);
+    };
+
+    const first = useStore.getState().openFolder("D:/ws/first", { recordRecent: false });
+    const second = useStore.getState().openFolder("D:/ws/second", { recordRecent: false });
+    await second;
+    releaseFirstRead();
+    await first;
+    // Allow queued watcher microtasks to settle.
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(useStore.getState().workspace.rootPath).toBe("D:/ws/second");
+    expect(events).toEqual(["stopAll", "start:D:/ws/second"]);
+  });
+
+  it("preserves session fields in persisted JSON until sessionRestored is true", () => {
+    useStore.setState({
+      tabs: [],
+      activeTabId: null,
+      workspace: { rootPath: null, rootName: null, tree: [], loading: false, treeVersion: 0 },
+      sessionRestored: false,
+      sessionRootPath: "D:/ws/saved",
+      sessionTabs: ["D:/ws/saved/a.md"],
+      sessionActive: "D:/ws/saved/a.md",
+    });
+
+    const beforeRestore = JSON.parse(localStorage.getItem("lightread-store") ?? "{}");
+    expect(beforeRestore.state.sessionRootPath).toBe("D:/ws/saved");
+    expect(beforeRestore.state.sessionTabs).toEqual(["D:/ws/saved/a.md"]);
+    expect(beforeRestore.state.sessionActive).toBe("D:/ws/saved/a.md");
+
+    useStore.setState({ sessionRestored: true });
+    const afterRestore = JSON.parse(localStorage.getItem("lightread-store") ?? "{}");
+    expect(afterRestore.state.sessionRootPath).toBeNull();
+    expect(afterRestore.state.sessionTabs).toEqual([]);
+  });
+
+  it("canFindInTab disables FindBar on preview/table/media tabs and enables it on source/text/code", () => {
+    expect(canFindInTab(undefined)).toBe(false);
+    expect(canFindInTab({ id: "a", file: makeFile("a.txt", { viewerType: "text" }) })).toBe(true);
+    expect(canFindInTab({ id: "b", file: makeFile("b.ts", { viewerType: "code" }) })).toBe(true);
+    expect(
+      canFindInTab({
+        id: "c",
+        file: makeFile("c.md", { viewerType: "markdown" }),
+        previewMode: true,
+      }),
+    ).toBe(false);
+    expect(
+      canFindInTab({
+        id: "c",
+        file: makeFile("c.md", { viewerType: "markdown" }),
+        previewMode: false,
+      }),
+    ).toBe(true);
+    expect(canFindInTab({ id: "d", file: makeFile("d.html", { viewerType: "html" }) })).toBe(false);
+    expect(
+      canFindInTab({
+        id: "d",
+        file: makeFile("d.html", { viewerType: "html" }),
+        previewMode: false,
+      }),
+    ).toBe(true);
+    expect(canFindInTab({ id: "e", file: makeFile("e.csv", { viewerType: "csv" }) })).toBe(false);
+    expect(
+      canFindInTab({ id: "e", file: makeFile("e.csv", { viewerType: "csv" }), previewMode: false }),
+    ).toBe(true);
+    expect(canFindInTab({ id: "f", file: makeFile("f.png", { viewerType: "image" }) })).toBe(false);
   });
 });

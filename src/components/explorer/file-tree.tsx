@@ -37,6 +37,7 @@ export function FileTree() {
   const t = useTranslations("Sidebar");
   const treeT = useTranslations("Tree");
   const tree = useStore((s) => s.workspace.tree);
+  const workspaceSeq = useStore((s) => s.workspaceSeq);
   const loading = useStore((s) => s.workspace.loading);
   const fileSearch = useStore((s) => s.fileSearch);
   const rootPath = useStore((s) => s.workspace.rootPath);
@@ -152,7 +153,9 @@ export function FileTree() {
               {fileSearch ? t("noMatches", { query: fileSearch }) : t("noFiles")}
             </div>
           ) : (
-            filteredTree.map((node) => <FileTreeNode key={node.path} node={node} depth={0} />)
+            filteredTree.map((node) => (
+              <FileTreeNode key={`${workspaceSeq}:${node.path}`} node={node} depth={0} />
+            ))
           )}
           <div className="min-h-16 flex-1" />
         </div>

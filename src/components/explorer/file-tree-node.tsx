@@ -289,6 +289,8 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
   const isActive =
     (activeTabId ? activeTabId.replace(/\\/g, "/") : "") === node.path.replace(/\\/g, "/");
   const rowRef = useRef<HTMLDivElement>(null);
+  const hasLazyChildrenRef = useRef(lazyChildren !== undefined);
+  hasLazyChildrenRef.current = lazyChildren !== undefined;
 
   // Keep the active file visible when it becomes active (open/switch).
   useEffect(() => {
@@ -300,27 +302,40 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
   // no cached children yet — the first-expansion effect below covers that.
   const lastFetchVersion = useRef(-1);
   useEffect(() => {
-    if (treeVersion === 0 || !node.isDir || !isExpanded) return;
-    if (lazyChildren === undefined) return;
+    if (treeVersion === 0) {
+      lastFetchVersion.current = -1;
+      return;
+    }
+    if (!node.isDir || !isExpanded || !hasLazyChildrenRef.current) return;
     if (lastFetchVersion.current >= treeVersion) return; // already fresh
-    lastFetchVersion.current = treeVersion;
     markTreeRead();
     let cancelled = false;
-    readDirectory(node.path, 1)
-      .then((children) => !cancelled && setLazyChildren(children))
+    readDirectory(node.path, 0)
+      .then((children) => {
+        if (!cancelled) {
+          lastFetchVersion.current = treeVersion;
+          setLazyChildren(children);
+        }
+      })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [treeVersion, node.isDir, node.path, isExpanded, lazyChildren]);
+  }, [treeVersion, node.isDir, node.path, isExpanded]);
 
   // First expansion: fetch with loading state.
+  // Never include `loadingChildren` in deps: setting it true would trigger
+  // cleanup (`cancelled = true`) mid-flight and leave `Loading...` stuck forever.
   useEffect(() => {
-    if (!isExpanded || !node.isDir || lazyChildren !== undefined || loadingChildren) return;
+    if (!isExpanded || !node.isDir) {
+      setLoadingChildren(false);
+      return;
+    }
+    if (hasLazyChildrenRef.current) return;
     let cancelled = false;
     setLoadingChildren(true);
     markTreeRead();
-    readDirectory(node.path, 1)
+    readDirectory(node.path, 0)
       .then((children) => {
         if (!cancelled) setLazyChildren(children);
       })
@@ -334,7 +349,7 @@ export function FileTreeNode({ node, depth }: FileTreeNodeProps) {
     return () => {
       cancelled = true;
     };
-  }, [isExpanded, node.isDir, node.path, lazyChildren, loadingChildren]);
+  }, [isExpanded, node.isDir, node.path]);
 
   const handleClick = () => {
     if (node.isDir) {

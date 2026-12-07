@@ -70,6 +70,13 @@ export function ViewerRouter() {
   const tabs = useStore((s) => s.tabs);
   const fileLoading = useStore((s) => s.fileLoading);
   const fileError = useStore((s) => s.fileError);
+  // Rust error codes → localized text; anything else (OS error strings) passes through.
+  const fileErrorText =
+    fileError === "binary_file"
+      ? t("binaryFile")
+      : fileError === "encoding_error"
+        ? t("encodingError")
+        : fileError;
   const changedFiles = useStore((s) => s.changedFiles);
   const missingFiles = useStore((s) => s.missingFiles);
   const settings = useStore((s) => s.settings);
@@ -131,7 +138,8 @@ export function ViewerRouter() {
       activeTab &&
       (activeTab.file.viewerType === "markdown" ||
         activeTab.file.viewerType === "html" ||
-        activeTab.file.viewerType === "svg") &&
+        activeTab.file.viewerType === "svg" ||
+        activeTab.file.viewerType === "csv") &&
       activeTab.previewMode !== false
     ) {
       setPreviewMode(activeTabId, false);
@@ -202,7 +210,7 @@ export function ViewerRouter() {
     setPreviewMode,
   ]);
 
-  if (fileLoading) {
+  if (fileLoading && !activeTab) {
     return (
       <div className="bg-background flex h-full flex-col gap-3 p-6">
         <Skeleton className="h-4 w-32" />
@@ -221,7 +229,7 @@ export function ViewerRouter() {
       <div className="bg-background flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <AlertTriangle className="text-destructive size-8" />
         <p className="text-sm font-medium">{t("openFailed")}</p>
-        <p className="text-muted-foreground max-w-md text-xs">{fileError}</p>
+        <p className="text-muted-foreground max-w-md text-xs">{fileErrorText}</p>
       </div>
     );
   }
@@ -310,12 +318,12 @@ export function ViewerRouter() {
         <div className="flex items-center justify-between gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-[13px] text-red-700 dark:text-red-400">
           <div className="flex min-w-0 items-center gap-2">
             <AlertTriangle className="size-3.5 shrink-0" />
-            <span className="truncate">{fileError}</span>
+            <span className="truncate">{fileErrorText}</span>
           </div>
           <button
             type="button"
             onClick={() => useStore.setState({ fileError: null })}
-            aria-label={t("keep")}
+            aria-label={t("dismiss")}
             className="shrink-0 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100"
           >
             <X className="size-3.5" />
@@ -389,7 +397,7 @@ export function ViewerRouter() {
           {t("lossyBanner")}
         </div>
       )}
-      <div className="min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1">
         {tabs
           .filter((t) => mounted.has(t.id))
           .map((tab) => (
@@ -401,6 +409,17 @@ export function ViewerRouter() {
               <ViewerErrorBoundary>{renderViewer(tab)}</ViewerErrorBoundary>
             </div>
           ))}
+        {fileLoading && (
+          <div className="bg-background absolute inset-0 z-10 flex h-full flex-col gap-3 p-6">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-4 w-48" />
+            <div className="mt-4 space-y-2">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-4 w-5/6" />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

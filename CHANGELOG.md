@@ -2,6 +2,26 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## [0.3.4] - 2026-12-07
+
+### Fixed
+
+- **UTF-16 text files** now open as text: `is_binary_start` no longer flags BOM-marked UTF-16 (PowerShell 5.1 `Out-File`, `.reg` exports) as binary, and `read_text_file` / `read_text_file_lossy` / `search_in_project` decode UTF-16LE/BE to UTF-8 (saving converts the file to UTF-8).
+- Allow `https:` images in Markdown preview (CSP `img-src`) — the renderer already passed remote URLs through, so they were silently blocked.
+- `registry.ts`: dropped binary `.rdata` / `.rds` from the R source mapping and switched `.s` / `.asm` to Shiki's x86 `asm` grammar.
+- Welcome screen recent "remove" buttons are now visible on keyboard focus (`focus-visible`) and carry an `aria-label`.
+- Folder opening & expanding are faster and no longer hang on `Loading...`: `read_directory` and file watchers run off the main thread, sorting avoids repeated OS `stat` syscalls, `openFolder` / lazy expansion read one directory level at a time, watcher teardown/restart runs serially after the tree is shown, ignored directories no longer trigger tree reloads (leaf files named like ignored dirs still do), single-file watch start/stop are serialized so async IPC cannot leak a watcher on fast open→close, and `FileTreeNode` cleanly resets or lazy-loads without self-cancelling its loading state.
+- Fixed startup disk-config sync clobbering saved session paths before restore completes, added `cancelled` guards to `single-instance`/`mac-open` listeners, fixed `inModal` dialog detection for Base UI dialogs and `pendingClose`, kept already-open tabs mounted while loading a new file, switched `.csv` tabs to Source on `ProjectSearch` reveal, guarded `FindBar` Replace in read-only HTML/SVG Source view, pruned stale `changedFiles`/`missingFiles` on tab close/reopen, followed symlinks on `search_in_project` 5 MB checks, hardened `resolveRelative` for non-web schemes/Unix root/percent-encoded paths, and cleaned up `.tmp` files on write errors.
+
+### Changed
+
+- Raw Rust error codes (`binary_file`, `encoding_error`) shown in the viewer error banner are localized (with a localized Dismiss label); other error strings pass through unchanged.
+- `Ctrl+F` / `Ctrl+H` (`FindBar`) now apply only to searchable text/code/source surfaces, automatically dismiss on preview/table/image/media/unsupported views, and disable WebView2's native browser find dialog (`browserAcceleratorKeys: false` + capture-phase shortcut handling).
+- Shared `fuzzyScore` moved to `src/lib/utils.ts` (was duplicated in `QuickOpen` and `RecentDialog`).
+- Reduced disk I/O & UI stalls: deduplicated/debounced `config.json` writes with exit/pagehide flush, offloaded heavy `filesystem.rs` I/O commands to `spawn_blocking`, checked 8 KB headers before reading files in `search_in_project` (and stripped UTF-8 BOM), capped `CodeViewer` highlighting (500 KB) and `TextEditor` mirror lines (10,000), cleared `ProjectSearch` debounce on `Enter`, added full-path tooltips to `TabBar` tabs, and added `?v=` cache-busting to `MediaViewer`.
+- Normalized all `CHANGELOG.md` headings to `## [x.y.z] - YYYY-MM-DD` with ISO dates — `AboutDialog` parses the current version's date with `new Date()`, which misreads `DD-MM-YYYY`.
+- Dependencies: `@fontsource-variable/geist` 5.3.1, `lucide-react` 1.88.0, `shiki` 4.6.1, `serde_json` 1.0.157.
+
 ## [0.3.3] - 2026-12-05
 
 ### Fixed
@@ -31,7 +51,7 @@ All notable changes to LightRead will be documented in this file.
 - **Window state clamping**: clamped restored geometry to `monitor.work_area()` with primary-monitor center fallback, exited fullscreen before resetting geometry, and persisted window state atomically.
 - **Viewer, search & shortcut edge cases**: preserved default Preview mode for `.html`/`.svg`, switched previewable tabs to Source on `ProjectSearch` reveal, refreshed file type on rename/Save-As extension changes, synced `TextEditor` wrapped line-number gutters, added accessible titles on `QuickOpen`/`RecentDialog`, and eliminated post-update toast hydration race conditions.
 
-## 0.3.1 - 02-12-2026
+## [0.3.1] - 2026-12-02
 
 ### Changed
 
@@ -49,7 +69,7 @@ All notable changes to LightRead will be documented in this file.
 - **Hardened store hydration & resets**: guarded `persist.merge` against corrupt non-object entries and stale ephemeral top-level flags (covered in `src/stores/app-store.test.ts`), propagated `resetSettings` errors in `SettingsDialog` (`toastError`), and wrapped `saveTabAs` file writes in `try/catch` to preserve tabs and drafts on failure.
 - **Atomic config writes, macOS open URLs & browser-dev guards**: switched `write_app_config` in `src-tauri/src/filesystem.rs` to atomic temp-write + rename, converted macOS `RunEvent::Opened` `file://` URLs via `to_file_path()` in `src-tauri/src/lib.rs`, and guarded Tauri window/event listeners in `src/App.tsx` and `src/hooks/use-file-watcher.ts` when running outside Tauri.
 
-## 0.3.0 - 01-12-2026
+## [0.3.0] - 2026-12-01
 
 ### Added
 
@@ -65,7 +85,7 @@ All notable changes to LightRead will be documented in this file.
 - **UI & theme polish**: upgraded `@kumix/ui` to `^0.8.0`, updated `public/logo.png` and `public/favicon.png` (sidebar uses `/logo.png`), aligned `--primary` blue theme tokens and `8px` scrollbars in `src/styles/globals.css`, switched the Toolbar Settings button to `variant="outline"`, added **General** (`Language`, `Appearance`) and right-arrow restart button in `SettingsDialog`, kept `SettingsDialog` mounted for smooth close/confirm animations, and set window `minHeight` to `580`.
 - **Validated settings & tooling alignment**: added `sanitizeSettings` deep-merge validation for persisted settings across both Zustand hydration and disk `config.json` startup sync, aligned `biome.jsonc` (`**/*.test.*` included) and `window_state.rs` default size constants, and updated `.github/CODEOWNERS`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, and `LightRead-PRD.md`.
 
-## 0.2.8 - 01-12-2026
+## [0.2.8] - 2026-12-01
 
 ### Changed
 
@@ -73,7 +93,7 @@ All notable changes to LightRead will be documented in this file.
 - **CI workflows & repo config**: added `workspaces: src-tauri` to `Swatinem/rust-cache` and switched `release.yml` to `bun-version: latest` with `bun install --frozen-lockfile`, added `permissions` & `concurrency` guards to `lint.yml`, updated check descriptions/PR checklist to include unit tests, and fixed the global wildcard in `.github/CODEOWNERS` (`* @kumixlabs`).
 - **Tauri capabilities cleanup**: removed redundant `core:event:default` and `process:allow-restart` entries from `src-tauri/capabilities/default.json` (already included in `core:default` and `process:default`) and synced `LightRead-PRD.md`.
 
-## 0.2.7 - 01-12-2026
+## [0.2.7] - 2026-12-01
 
 ### Changed
 
@@ -102,14 +122,14 @@ All notable changes to LightRead will be documented in this file.
 
 - **Manual sidebar refresh button**: removed the redundant refresh button next to the sidebar search input (workspace tree updates automatically via the recursive filesystem watcher and internal file operations).
 
-## 0.2.6 - 25-11-2026
+## [0.2.6] - 2026-11-25
 
 ### Added
 
 - **Automatic updates**: the app checks for updates on launch and installs them in the background (download progress in the status bar), then relaunches. If tabs are unsaved when the update is staged, the relaunch is held and the badge shows "Restart to update" — one click finishes once work is saved. Failures surface on the badge with click-to-retry.
 - **Auto-update toggle** (Settings → Application & Updates): turn off background install for a notify-only mode — updates are checked and surfaced, but installed on click. The manual "Check updates" / "Update to vX" flow now shares the store install path, including the unsaved-work guard before restart.
 
-## 0.2.5 - 25-11-2026
+## [0.2.5] - 2026-11-25
 
 ### Fixed
 
@@ -123,20 +143,20 @@ All notable changes to LightRead will be documented in this file.
 
 - **Docs & deps cleanup**: AGENTS.md watcher docs corrected to `notify-debouncer-mini`; unused direct `notify` dependency removed from Cargo.toml.
 
-## 0.2.4 - 29-09-2026
+## [0.2.4] - 2026-09-29
 
 ### Added
 
 - **Natural numeric file sorting**: file tree entries now sort with natural alphanumeric ordering (`natural_cmp`), so numbered files and folders (e.g. `1`, `2`, ..., `10`) order sequentially instead of lexicographical order (`1`, `10`, `2`).
 - **Dedicated Collapse All button**: streamlined sidebar header action to a dedicated Collapse All button (`collapseAll`), removing the expand toggle and unused recursive `expandAll` tree traversal.
 
-## 0.2.3 - 29-09-2026
+## [0.2.3] - 2026-09-29
 
 ### Added
 
 - **Stem-only file rename selection**: renaming files in the file tree automatically selects only the filename stem up to the last extension (`setSelectionRange(0, dot)`), matching VS Code and native OS behavior. Dotfiles (`.gitignore`), files without extensions (`README`), and directories retain full selection.
 
-## 0.2.2 - 16-09-2026
+## [0.2.2] - 2026-09-16
 
 ### Added
 
@@ -157,7 +177,7 @@ All notable changes to LightRead will be documented in this file.
 - **Search dialog duplicate close button**: removed duplicate close button on project search modal.
 - **TypeScript test runner declarations**: isolated `bun-types` under `tsconfig.test.json` referenced by root project references to resolve editor declaration conflicts without polluting browser bundle types.
 
-## 0.2.1 - 16-09-2026
+## [0.2.1] - 2026-09-16
 - **Sidebar root context menu**: right-click anywhere in the sidebar / file tree empty space to open the workspace root context menu (New File / New Folder).
 - **Native window drag-and-drop**: drag files or folders directly into the app window to open them (folders become workspace root, files open as new tabs) with visual drop zone feedback.
 - **Unsaved changes exit intercept**: closing the window prompts when tabs have unsaved edits (Save / Don't save / Cancel) to prevent accidental data loss.
@@ -187,7 +207,7 @@ All notable changes to LightRead will be documented in this file.
 - **Shared dark mode hook**: consolidated duplicated dark mode detection into `useIsDark()`.
 - **Dependencies**: updated to React 19.3, Vite 8.3.1, @kumix/ui 0.3.17, @kumix/utils 0.3.0, @base-ui/react 1.8.0, Lucide icons 1.48, Motion 13.4.3.
 
-## 0.2.0 - 26-08-2026
+## [0.2.0] - 2026-08-26
 
 ### Added
 
@@ -207,7 +227,7 @@ All notable changes to LightRead will be documented in this file.
 - Newly created items not appearing in the sidebar until refresh (stale lazy-children cache).
 - Infinite refresh loop on WSL: reading a directory emits watcher events there — programmatic reads are now echo-suppressed and background refetches swap data without flicker.
 
-## 0.1.9 - 26-08-2026
+## [0.1.9] - 2026-08-26
 
 ### Fixed
 
@@ -233,7 +253,7 @@ All notable changes to LightRead will be documented in this file.
 
 - README: one-line GStreamer codec install note for Linux audio/video preview.
 
-## 0.1.8 - 25-08-2026
+## [0.1.8] - 2026-08-25
 
 ### Fixed
 
@@ -257,33 +277,33 @@ All notable changes to LightRead will be documented in this file.
 
 - AGENTS.md: version reference now points to `package.json` as single source of truth.
 
-## 0.1.7 - 25-08-2026
+## [0.1.7] - 2026-08-25
 
 ### Fixed
 
 - Audio/video playback blocked by CSP: added `media-src` directive (asset protocol + blob) so MP3/MP4 play in the built-in preview player instead of failing with a codec error.
 - Media error card now distinguishes codec-unsupported from load failures and offers "Open with default app" fallback.
 
-## 0.1.6 - 25-08-2026
+## [0.1.6] - 2026-08-25
 
 ### Added
 
 - Audio & video playback: MP3/WAV/FLAC/AAC/OGG/M4A and MP4/WebM/MOV (+MKV/AVI best-effort) open in a built-in player with native controls, autoplay, and a clear error card when a codec is unsupported.
 
-## 0.1.5 - 25-08-2026
+## [0.1.5] - 2026-08-25
 
 ### Fixed
 
 - Single instance CLI arg parsing: slice argv[0] (binary executable path) so subsequent files/folders passed while app is running open properly in existing window.
 - Window focus on single-instance trigger: automatically unminimize, show, and focus LightRead window on external open requests.
 
-## 0.1.4 - 25-08-2026
+## [0.1.4] - 2026-08-25
 
 ### Fixed
 
 - Windows Explorer Context Menu registry root: changed `HKCR` to `SHCTX` (`Software\Classes\...`) and added `SHChangeNotify` reload trigger so "Open with LightRead" appears immediately in per-user installer setups.
 
-## 0.1.3 - 25-08-2026
+## [0.1.3] - 2026-08-25
 
 ### Added
 
@@ -295,7 +315,7 @@ All notable changes to LightRead will be documented in this file.
 - Images failing to load outside default scopes: dynamically grant asset-protocol scope on `openFile`/`openFolder` (user-authorized paths).
 - Certain SVGs rendering 0x0 or invisible in preview: refined iframe SVG scaling rules to preserve viewBox aspect ratio while filling the viewport.
 
-## 0.1.2 - 25-08-2026
+## [0.1.2] - 2026-08-25
 
 ### Added
 
@@ -307,7 +327,7 @@ All notable changes to LightRead will be documented in this file.
 
 - Window close button did nothing: exit now uses `process.exit` (permission granted) instead of `window.destroy` (denied by capabilities).
 
-## 0.1.1 - 25-08-2026
+## [0.1.1] - 2026-08-25
 
 ### Fixed
 
@@ -315,7 +335,7 @@ All notable changes to LightRead will be documented in this file.
 - Markdown code blocks unreadable in light mode: pre text forced to `--foreground` over the muted surface.
 - Updater "Failed to check for updates": enabled `bundle.createUpdaterArtifacts` so CI produces `latest.json` + signatures.
 
-## 0.1.0 - 24-08-2026
+## [0.1.0] - 2026-08-24
 
 Initial release.
 

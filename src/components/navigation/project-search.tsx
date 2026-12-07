@@ -38,6 +38,7 @@ export function ProjectSearch() {
   }, [open]);
 
   const doSearch = useCallback(async () => {
+    clearTimeout(debounceRef.current);
     const seq = ++searchSeqRef.current;
     if (!rootPath || !query.trim()) {
       setResults([]);

@@ -2,7 +2,7 @@
 
 **Product:** LightRead\
 **Tagline:** Read. Edit. Preview. Nothing Else.\
-**Status:** Released (`v0.3.3`)\
+**Status:** Released (`v0.3.4`)\
 **Platforms:** Windows, macOS, Linux\
 **Primary Audience:** Anyone who needs to open, read, and lightly edit
 documents without launching a full code editor.
@@ -261,7 +261,7 @@ Opens each file in its own tab, activates the last.
 ┌──────────────────────────────────────────────────────────────┐
 │ TitleBar: branding, theme cycler, menu, update CTA, controls │
 ├──────────────────────────────────────────────────────────────┤
-│ Toolbar: nav, breadcrumb, find, actions                      │
+│ Toolbar: breadcrumbs, Open Folder, Open File                  │
 ├───────────┬──────────────────────────────────────────────────┤
 │ Sidebar   │ Tabs                                            │
 │ Explorer  │ ┌────────────────────────────────────────────┐   │
@@ -518,8 +518,9 @@ Sidebar filter-as-you-type on file names.
 
 ## 18.3 Find in File
 
--   `Ctrl+F` in-bar for current file (all viewer types where text
-    exists), `Ctrl+H` adds replace for editable files.
+-   `Ctrl+F` in-bar for active searchable text/code/source views (disabled in
+    preview, table, image, media, and unsupported views), `Ctrl+H` adds
+    replace for editable surfaces.
 
 ---
 
@@ -578,7 +579,7 @@ Display-first.
 
 # 24. Security Architecture
 
--   CSP as configured in `tauri.conf.json` (no remote origins).
+-   CSP as configured in `tauri.conf.json` (`img-src` allows `https:` for remote Markdown images alongside local asset protocol; scripts and connections remain `'self'` / IPC-only).
 -   Markdown preview: raw HTML **stripped** (no `rehype-raw`).
 -   HTML/SVG preview: `sandbox=""` iframes — no scripts, no same-origin
     access.
@@ -721,7 +722,7 @@ src/
   hooks/                     — keyboard shortcuts, theme, dark mode, file watcher
 src-tauri/src/
   main.rs                    — desktop entry point
-  lib.rs                     — commands + plugins + single-instance + window lifecycle
+  lib.rs                     — commands + plugins + single-instance + window lifecycle + supports_in_app_updates
   snap_layout.rs             — Windows 11 Snap Layouts hit-test overlay
   filesystem.rs              — read_text_file, read_text_file_lossy, write_text_file,
                                read_directory, get_file_metadata, file_exists,
@@ -746,9 +747,11 @@ src-tauri/src/
 
 # 32. Encoding
 
--   Read: try strict UTF-8; fall back to lossy read (replacement
-    chars, displaying a read-only lossy banner in `ViewerRouter`).
--   Write: always UTF-8; lossy-loaded files stay strictly read-only.
+-   Read: try strict UTF-8 or BOM-marked UTF-16LE/BE (decoded to UTF-8);
+    fall back to lossy read (replacement chars, displaying a read-only
+    lossy banner in `ViewerRouter`).
+-   Write: always UTF-8 (editing & saving a UTF-16 file converts it to
+    UTF-8); lossy-loaded files stay strictly read-only.
 
 ---
 

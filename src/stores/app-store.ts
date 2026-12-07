@@ -41,7 +41,7 @@ export { toPosix };
 export const STORAGE_KEY = "lightread-store";
 export const DIRTY_UPDATE_ERROR = "ERR_DIRTY_TABS";
 
-// Path → time of our own write. Watcher events within the window are ours,
+// Path â time of our own write. Watcher events within the window are ours,
 // not external edits (debouncer fires ~500ms after the fs write).
 const selfWrites = new Map<string, number>();
 const SELF_WRITE_WINDOW_MS = 2000;
@@ -57,7 +57,7 @@ function stampSelfWrite(path: string) {
 }
 
 // Tree refresh guard: on some filesystems (WSL inotify, drvfs) merely READING a
-// directory emits watch events — refresh → read → event → refresh loop. Events
+// directory emits watch events â refresh â read â event â refresh loop. Events
 // arriving within this window after a programmatic refresh are our own reads.
 const TREE_REFRESH_QUIET_MS = 2000;
 export const treeEventGuard = { until: 0 };
@@ -73,6 +73,21 @@ let stagedUpdate: Update | null = null;
 let stagedDownloaded = false;
 let updateInFlight = false;
 let openFolderSeq = 0;
+let watcherQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Single-file watch start/stop go through the same chain: async IPC commands no
+ * longer guarantee invoke order, so a fast open→close could otherwise leak a watch.
+ */
+function queueWatch<T>(fn: () => Promise<T>): Promise<T> {
+  const run = watcherQueue.then(fn);
+  watcherQueue = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
+}
+
 const inflightOpenFiles = new Map<string, Promise<void>>();
 const UPDATE_CHECK_TIMEOUT_MS = 15_000;
 
@@ -98,10 +113,12 @@ interface AppState {
     rootName: string | null;
     tree: FileNode[];
     loading: boolean;
-    /** Incremented on every tree reload — lazy children refetch on change. */
+    /** Incremented on every tree reload â lazy children refetch on change. */
     treeVersion: number;
   };
 
+  /** Incremented on each openFolder to cleanly reset FileTreeNode local caches. */
+  workspaceSeq: number;
   tabs: Tab[];
   activeTabId: string | null;
   expandedDirs: Set<string>;
@@ -147,6 +164,8 @@ interface AppState {
   sessionTabs: string[];
   sessionActive: string | null;
   sessionRootPath: string | null;
+  /** True once startup session restore finishes (or user modifies tabs/workspace). */
+  sessionRestored: boolean;
 
   settings: AppSettings;
   recents: RecentEntry[];
@@ -240,6 +259,23 @@ function detectLocale(): Locale {
 
 function isDirty(tab: Tab | undefined): boolean {
   return !!tab && tab.draft !== undefined && tab.draft !== tab.file.content;
+}
+
+/** True when the active tab's surface supports in-file Find (text/code/source, not preview/table/media). */
+export function canFindInTab(tab: Tab | undefined): boolean {
+  if (!tab) return false;
+  switch (tab.file.viewerType) {
+    case "text":
+    case "code":
+      return true;
+    case "markdown":
+    case "html":
+    case "svg":
+    case "csv":
+      return tab.previewMode === false;
+    default:
+      return false;
+  }
 }
 
 function withUpdatedPath(
@@ -339,7 +375,7 @@ async function ensureDownloaded(set: (partial: Partial<AppState>) => void): Prom
     set({ updateProgress: { received: 0, total: null } });
     let received = 0;
     let total: number | null = null;
-    // Download only first — on Windows, downloadAndInstall() immediately
+    // Download only first â on Windows, downloadAndInstall() immediately
     // launches NSIS and exits the process, bypassing the dirty-tab guard.
     await update.download((event) => {
       if (event.event === "Started") total = event.data.contentLength ?? null;
@@ -353,25 +389,83 @@ async function ensureDownloaded(set: (partial: Partial<AppState>) => void): Prom
   return update;
 }
 
+let lastPersistedValue: string | null = null;
+let diskWriteTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingDiskValue: string | null = null;
+let inflightDiskWrite: Promise<void> | null = null;
+
+function dispatchDiskWrite(value: string): Promise<void> {
+  const next = (inflightDiskWrite ?? Promise.resolve())
+    .then(() =>
+      writeAppConfig(value).catch((err) => {
+        console.warn("[lightread] failed to write app config to disk:", err);
+      }),
+    )
+    .finally(() => {
+      if (inflightDiskWrite === next) inflightDiskWrite = null;
+    });
+  inflightDiskWrite = next;
+  return next;
+}
+
+/** Flush any pending or in-flight disk config write immediately (e.g. before app exit). */
+export async function flushAppConfig(): Promise<void> {
+  if (diskWriteTimer) {
+    clearTimeout(diskWriteTimer);
+    diskWriteTimer = null;
+  }
+  const value = pendingDiskValue;
+  pendingDiskValue = null;
+  if (value !== null && isTauri()) {
+    await dispatchDiskWrite(value);
+  } else if (inflightDiskWrite) {
+    await inflightDiskWrite;
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    void flushAppConfig();
+  });
+}
+
 const persistentAppStorage = {
   getItem: (name: string): string | null => {
     try {
-      return localStorage.getItem(name);
+      const v = localStorage.getItem(name);
+      lastPersistedValue = v;
+      return v;
     } catch {
       return null;
     }
   },
   setItem: (name: string, value: string): void => {
+    // Zustand persist fires on every set() even when partialize output is unchanged.
+    if (value === lastPersistedValue) return;
+    lastPersistedValue = value;
     try {
       localStorage.setItem(name, value);
     } catch {}
     if (isTauri()) {
-      writeAppConfig(value).catch((err) => {
-        console.warn("[lightread] failed to write app config to disk:", err);
-      });
+      pendingDiskValue = value;
+      if (diskWriteTimer) clearTimeout(diskWriteTimer);
+      diskWriteTimer = setTimeout(() => {
+        diskWriteTimer = null;
+        const toWrite = pendingDiskValue;
+        pendingDiskValue = null;
+        if (toWrite !== null) {
+          void dispatchDiskWrite(toWrite);
+        }
+      }, 250);
     }
   },
   removeItem: (name: string): void => {
+    lastPersistedValue = null;
+    if (diskWriteTimer) {
+      clearTimeout(diskWriteTimer);
+      diskWriteTimer = null;
+    }
+    pendingDiskValue = null;
     try {
       localStorage.removeItem(name);
     } catch {}
@@ -385,6 +479,7 @@ export const useStore = create<AppState>()(
   persist(
     (set, get) => ({
       workspace: { rootPath: null, rootName: null, tree: [], loading: false, treeVersion: 0 },
+      workspaceSeq: 0,
       creating: null,
       renamingPath: null,
 
@@ -419,6 +514,7 @@ export const useStore = create<AppState>()(
       sessionTabs: [],
       sessionActive: null,
       sessionRootPath: null,
+      sessionRestored: false,
 
       settings: DEFAULT_SETTINGS,
       recents: [],
@@ -430,13 +526,14 @@ export const useStore = create<AppState>()(
           workspace: { ...state.workspace, loading: true },
         }));
         try {
-          // Await before reading so any first image render is authorized (no race).
-          await grantAssetScope(path, true).catch(() => {});
-          const tree = await readDirectory(path);
+          // Authorize asset scope and read only top-level entries in parallel;
+          // subdirectories load lazily when expanded.
+          const [, tree] = await Promise.all([
+            grantAssetScope(path, true).catch(() => {}),
+            readDirectory(path, 0),
+          ]);
           if (seq !== openFolderSeq) return;
-          await stopAllWatches();
-          if (seq !== openFolderSeq) return;
-          set({
+          set((state) => ({
             workspace: {
               rootPath: path,
               rootName: basename(path),
@@ -444,17 +541,29 @@ export const useStore = create<AppState>()(
               loading: false,
               treeVersion: 0,
             },
+            workspaceSeq: state.workspaceSeq + 1,
             expandedDirs: new Set<string>(),
-          });
-          // Restart watches for tabs that stay open and recursively watch the new root.
-          for (const t of get().tabs) {
-            startFileWatch(t.file.path).catch(() => {});
-          }
-          startFileWatch(path, true).catch(() => {});
+            sessionRestored: true,
+          }));
           if (options?.recordRecent !== false) {
             get().addRecent({ path, name: basename(path), isDir: true, openedAt: Date.now() });
           }
           markTreeRead();
+          // Teardown old watchers and attach new ones off the critical UI path,
+          // serialized and awaited so rapid folder switches never leak stale watchers.
+          watcherQueue = watcherQueue
+            .then(async () => {
+              await stopAllWatches().catch(() => {});
+              if (seq !== openFolderSeq) return;
+              await Promise.all([
+                ...get().tabs.map((t) => startFileWatch(t.file.path).catch(() => {})),
+                startFileWatch(path, true).catch(() => {}),
+              ]);
+              if (seq !== openFolderSeq) {
+                await stopAllWatches().catch(() => {});
+              }
+            })
+            .catch(() => {});
         } catch (e) {
           if (seq !== openFolderSeq) return;
           set((state) => ({
@@ -496,12 +605,16 @@ export const useStore = create<AppState>()(
             set((state) => {
               const dup = state.tabs.find((t) => toPosix(t.file.path) === path);
               if (dup) {
-                return { activeTabId: dup.id, fileLoading: false };
+                return { activeTabId: dup.id, fileLoading: false, sessionRestored: true };
               }
+              const isThisPath = (p: string) => toPosix(p) === path;
               return {
                 tabs: [...state.tabs, tab],
                 activeTabId: tab.id,
                 fileLoading: false,
+                sessionRestored: true,
+                changedFiles: filterOutPaths(state.changedFiles, isThisPath),
+                missingFiles: filterOutPaths(state.missingFiles, isThisPath),
               };
             });
             // Determine if this file should be recorded in recents:
@@ -517,7 +630,7 @@ export const useStore = create<AppState>()(
               get().addRecent({ path, name: file.name, isDir: false, openedAt: Date.now() });
             }
             try {
-              await startFileWatch(path);
+              await queueWatch(() => startFileWatch(path));
             } catch (e) {
               console.warn("[lightread] Failed start file watch:", path, e);
             }
@@ -539,7 +652,8 @@ export const useStore = create<AppState>()(
           set({ pendingClose: { tabIds: [tabId] } });
           return;
         }
-        if (tab) stopFileWatch(tab.file.path).catch(() => {});
+        if (tab) queueWatch(() => stopFileWatch(tab.file.path)).catch(() => {});
+        const closedPath = tab ? toPosix(tab.file.path) : toPosix(tabId);
         set((state) => {
           const idx = state.tabs.findIndex((t) => t.id === tabId);
           const newTabs = state.tabs.filter((t) => t.id !== tabId);
@@ -547,7 +661,14 @@ export const useStore = create<AppState>()(
           if (state.activeTabId === tabId) {
             newActive = newTabs[Math.min(idx, newTabs.length - 1)]?.id ?? null;
           }
-          return { tabs: newTabs, activeTabId: newActive };
+          const isClosed = (p: string) => toPosix(p) === closedPath;
+          return {
+            tabs: newTabs,
+            activeTabId: newActive,
+            sessionRestored: true,
+            changedFiles: filterOutPaths(state.changedFiles, isClosed),
+            missingFiles: filterOutPaths(state.missingFiles, isClosed),
+          };
         });
       },
 
@@ -563,9 +684,16 @@ export const useStore = create<AppState>()(
           });
           return;
         }
-        for (const tab of targets) stopFileWatch(tab.file.path).catch(() => {});
+        for (const tab of targets) queueWatch(() => stopFileWatch(tab.file.path)).catch(() => {});
+        const dropSet = new Set(targets.map((t) => toPosix(t.file.path)));
         const keep = get().tabs.find((t) => t.id === tabId);
-        set({ tabs: keep ? [keep] : [], activeTabId: keep?.id ?? null });
+        set((state) => ({
+          tabs: keep ? [keep] : [],
+          activeTabId: keep?.id ?? null,
+          sessionRestored: true,
+          changedFiles: filterOutPaths(state.changedFiles, (p) => dropSet.has(toPosix(p))),
+          missingFiles: filterOutPaths(state.missingFiles, (p) => dropSet.has(toPosix(p))),
+        }));
       },
 
       closeAllTabs: () => {
@@ -580,8 +708,14 @@ export const useStore = create<AppState>()(
           });
           return;
         }
-        for (const tab of targets) stopFileWatch(tab.file.path).catch(() => {});
-        set({ tabs: [], activeTabId: null });
+        for (const tab of targets) queueWatch(() => stopFileWatch(tab.file.path)).catch(() => {});
+        set({
+          tabs: [],
+          activeTabId: null,
+          sessionRestored: true,
+          changedFiles: new Set<string>(),
+          missingFiles: new Set<string>(),
+        });
       },
 
       setActiveTab: (tabId: string) => set({ activeTabId: tabId }),
@@ -669,7 +803,7 @@ export const useStore = create<AppState>()(
         if (wrote && Date.now() - wrote < SELF_WRITE_WINDOW_MS) return; // our own save
         const tab = get().tabs.find((t) => toPosix(t.file.path) === path);
         if (!tab) return;
-        // Never auto-overwrite unsaved edits — surface the banner instead.
+        // Never auto-overwrite unsaved edits â surface the banner instead.
         if (isDirty(tab) || tab.file.truncated) {
           set((state) => {
             const next = new Set(state.changedFiles);
@@ -720,7 +854,7 @@ export const useStore = create<AppState>()(
       refreshTree: async () => {
         const { rootPath } = get().workspace;
         if (!rootPath) return;
-        const tree = await readDirectory(rootPath);
+        const tree = await readDirectory(rootPath, 0);
         // Bumping treeVersion makes FileTreeNode drop cached lazyChildren
         // so expanded dirs re-fetch after external changes (delete/rename).
         set((state) => ({
@@ -783,12 +917,14 @@ export const useStore = create<AppState>()(
           for (const t of get().tabs) {
             const tp = toPosix(t.file.path);
             if (tp === posix) {
-              stopFileWatch(t.file.path).catch(() => {});
-              startFileWatch(to).catch(() => {});
+              queueWatch(() => Promise.all([stopFileWatch(t.file.path), startFileWatch(to)])).catch(
+                () => {},
+              );
             } else if (tp.startsWith(fromPrefix)) {
               const nextPath = `${toPrefix}${tp.slice(fromPrefix.length)}`;
-              stopFileWatch(t.file.path).catch(() => {});
-              startFileWatch(nextPath).catch(() => {});
+              queueWatch(() =>
+                Promise.all([stopFileWatch(t.file.path), startFileWatch(nextPath)]),
+              ).catch(() => {});
             }
           }
 
@@ -887,7 +1023,7 @@ export const useStore = create<AppState>()(
         const tab = get().tabs.find((t) => t.id === tabId);
         if (!tab || !isDirty(tab)) return true;
         // Hard invariant (No File Loss): truncated/lossy content must never be
-        // written back — the original bytes would be destroyed. Use Save As.
+        // written back â the original bytes would be destroyed. Use Save As.
         if (tab.file.truncated || tab.file.lossy) {
           set({
             fileError: `Cannot save ${tab.file.name}: file is ${
@@ -925,7 +1061,7 @@ export const useStore = create<AppState>()(
           }));
           return true;
         } catch (e) {
-          // Keep dirty state — never lose user input.
+          // Keep dirty state â never lose user input.
           set({ fileError: `Failed to save ${tab.file.name}: ${String(e)}` });
           return false;
         }
@@ -939,7 +1075,7 @@ export const useStore = create<AppState>()(
       saveTabAs: async (tabId: string) => {
         const tab = get().tabs.find((t) => t.id === tabId);
         if (!tab) return;
-        // Truncated/lossy content must not be silently written anywhere —
+        // Truncated/lossy content must not be silently written anywhere â
         // the user would believe they saved the full file.
         if (tab.file.truncated || tab.file.lossy) {
           set({
@@ -958,7 +1094,7 @@ export const useStore = create<AppState>()(
           markTreeRead();
           await writeTextFile(nextPath, contents);
           await grantAssetScope(nextPath, false).catch(() => {});
-          stopFileWatch(tab.file.path).catch(() => {});
+          queueWatch(() => stopFileWatch(tab.file.path)).catch(() => {});
           const file = withUpdatedPath(tab.file, nextPath, {
             content: contents,
             size: new Blob([contents]).size,
@@ -1000,7 +1136,7 @@ export const useStore = create<AppState>()(
           });
           get().addRecent({ path: nextPath, name: file.name, isDir: false, openedAt: Date.now() });
           try {
-            await startFileWatch(nextPath);
+            await queueWatch(() => startFileWatch(nextPath));
           } catch (e) {
             console.warn("[lightread] Failed start file watch:", nextPath, e);
           }
@@ -1029,7 +1165,7 @@ export const useStore = create<AppState>()(
 
         if (action === "save") {
           for (const id of pending.tabIds) {
-            // Save failed → abort the close entirely. Tabs stay open with
+            // Save failed â abort the close entirely. Tabs stay open with
             // drafts intact; the error banner shows why.
             if (!(await get().saveTab(id))) return;
           }
@@ -1037,9 +1173,13 @@ export const useStore = create<AppState>()(
 
         // Drop tabs (only reached when every save succeeded or user chose discard).
         const dropIds = pending.closeTargetIds ?? pending.tabIds;
+        const dropPaths = new Set<string>();
         for (const id of dropIds) {
           const tab = get().tabs.find((t) => t.id === id);
-          if (tab) stopFileWatch(tab.file.path).catch(() => {});
+          if (tab) {
+            dropPaths.add(toPosix(tab.file.path));
+            queueWatch(() => stopFileWatch(tab.file.path)).catch(() => {});
+          }
         }
         set((state) => {
           const ids = new Set(dropIds);
@@ -1049,10 +1189,17 @@ export const useStore = create<AppState>()(
           if (ids.has(state.activeTabId ?? "")) {
             newActive = newTabs[Math.min(idx, newTabs.length - 1)]?.id ?? null;
           }
-          return { tabs: newTabs, activeTabId: newActive };
+          return {
+            tabs: newTabs,
+            activeTabId: newActive,
+            sessionRestored: true,
+            changedFiles: filterOutPaths(state.changedFiles, (p) => dropPaths.has(toPosix(p))),
+            missingFiles: filterOutPaths(state.missingFiles, (p) => dropPaths.has(toPosix(p))),
+          };
         });
 
         if (pending.exitAfter) {
+          await flushAppConfig();
           await exit(0);
         }
       },
@@ -1132,6 +1279,7 @@ export const useStore = create<AppState>()(
           set({ pendingClose: { tabIds: dirty.map((t) => t.id), exitAfter: true } });
           return;
         }
+        await flushAppConfig();
         await exit(0);
       },
 
@@ -1222,9 +1370,9 @@ export const useStore = create<AppState>()(
         recents: state.recents,
         settings: state.settings,
         lastNotifiedVersion: state.lastNotifiedVersion,
-        sessionTabs: state.tabs.map((t) => t.file.path),
-        sessionActive: state.activeTabId,
-        sessionRootPath: state.workspace.rootPath,
+        sessionTabs: state.sessionRestored ? state.tabs.map((t) => t.file.path) : state.sessionTabs,
+        sessionActive: state.sessionRestored ? state.activeTabId : state.sessionActive,
+        sessionRootPath: state.sessionRestored ? state.workspace.rootPath : state.sessionRootPath,
       }),
     },
   ),

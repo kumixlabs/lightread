@@ -86,11 +86,12 @@ export function WelcomeScreen() {
                       <button
                         type="button"
                         title={t("removeFromRecents")}
+                        aria-label={t("removeFromRecents")}
                         onClick={(e) => {
                           e.stopPropagation();
                           removeRecent(r.path);
                         }}
-                        className="text-muted-foreground hover:bg-background/80 hover:text-foreground rounded p-1 opacity-0 transition-opacity group-hover:opacity-100"
+                        className="text-muted-foreground hover:bg-background/80 hover:text-foreground rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                       >
                         <X className="size-3 shrink-0" />
                       </button>
@@ -123,11 +124,12 @@ export function WelcomeScreen() {
                       <button
                         type="button"
                         title={t("removeFromRecents")}
+                        aria-label={t("removeFromRecents")}
                         onClick={(e) => {
                           e.stopPropagation();
                           removeRecent(r.path);
                         }}
-                        className="text-muted-foreground hover:bg-background/80 hover:text-foreground rounded p-1 opacity-0 transition-opacity group-hover:opacity-100"
+                        className="text-muted-foreground hover:bg-background/80 hover:text-foreground rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                       >
                         <X className="size-3 shrink-0" />
                       </button>

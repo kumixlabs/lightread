@@ -173,7 +173,11 @@ pub fn update_window_geometry(window: &WebviewWindow, force_flush: bool) {
             if let Ok(json) = serde_json::to_string(&to_save) {
                 let tmp = path.with_extension("json.tmp");
                 if std::fs::write(&tmp, json).is_ok() {
-                    let _ = std::fs::rename(&tmp, &path);
+                    if std::fs::rename(&tmp, &path).is_err() {
+                        let _ = std::fs::remove_file(&tmp);
+                    }
+                } else {
+                    let _ = std::fs::remove_file(&tmp);
                 }
             }
         }

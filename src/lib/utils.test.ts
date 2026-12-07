@@ -7,6 +7,7 @@ import {
   extname,
   findMatches,
   formatBytes,
+  fuzzyScore,
   relativePath,
   replaceAllMatches,
   resolveRelative,
@@ -40,9 +41,14 @@ describe("resolveRelative", () => {
     expect(resolveRelative("/ws/docs/readme.md", "./img/x.png")).toBe("/ws/docs/img/x.png");
     expect(resolveRelative("/ws/docs/readme.md", "../img/x.png")).toBe("/ws/img/x.png");
     expect(resolveRelative("D:/ws/docs/readme.md", ".\\img\\x.png")).toBe("D:/ws/docs/img/x.png");
+    expect(resolveRelative("/readme.md", "./img.png")).toBe("/img.png");
+    expect(resolveRelative("/ws/docs/readme.md", "./my%20pic.png?v=1")).toBe("/ws/docs/my pic.png");
   });
   test("rejects urls, anchors, absolute links and escapes past drive root", () => {
     expect(resolveRelative("/ws/a.md", "https://x.dev/i.png")).toBeNull();
+    expect(resolveRelative("/ws/a.md", "file:///etc/passwd")).toBeNull();
+    expect(resolveRelative("/ws/a.md", "tel:+123456")).toBeNull();
+    expect(resolveRelative("/ws/a.md", "C:\\foo.png")).toBeNull();
     expect(resolveRelative("/ws/a.md", "#anchor")).toBeNull();
     expect(resolveRelative("/ws/a.md", "/abs.md")).toBeNull();
     expect(resolveRelative("D:/ws/a.md", "../../escape.md")).toBeNull();
@@ -92,5 +98,15 @@ describe("formatBytes", () => {
     expect(formatBytes(1024)).toBe("1 KB");
     expect(formatBytes(1.5 * 1024 * 1024)).toBe("1.5 MB");
     expect(formatBytes(1024 * 1024 * 5)).toBe("5 MB");
+  });
+});
+
+describe("fuzzyScore", () => {
+  test("exact > prefix > substring > subsequence, -1 on miss", () => {
+    expect(fuzzyScore("app", "app")).toBe(1000);
+    expect(fuzzyScore("app", "apple")).toBe(500);
+    expect(fuzzyScore("ple", "apple")).toBe(250);
+    expect(fuzzyScore("ape", "apple")).toBeGreaterThan(0);
+    expect(fuzzyScore("app", "banana")).toBe(-1);
   });
 });

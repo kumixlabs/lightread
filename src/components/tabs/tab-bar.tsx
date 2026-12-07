@@ -116,6 +116,7 @@ export function TabBar() {
                       role="tab"
                       tabIndex={0}
                       aria-selected={isActive}
+                      title={tab.file.path}
                       draggable
                       onDragStart={() => {
                         dragIndex.current = index;
