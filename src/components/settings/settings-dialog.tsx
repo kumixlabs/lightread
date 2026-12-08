@@ -29,7 +29,7 @@ import {
 } from "@kumix/ui/motion/select-morph";
 import { Switch } from "@kumix/ui/motion/switch";
 import { Button } from "@kumix/ui/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@kumix/ui/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@kumix/ui/ui/dialog";
 import { formatBytes } from "@/lib/utils";
 import { DIRTY_UPDATE_ERROR, useStore } from "@/stores/app-store";
 import type { CodeTheme, Locale, Theme } from "@/types";
@@ -114,6 +114,7 @@ export function SettingsDialog() {
           className="border-border w-140 max-w-[92vw] gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[92vw]"
         >
           <DialogTitle className="sr-only">{t("title")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("description")}</DialogDescription>
           <div className="border-border flex min-w-0 items-center gap-2 border-b px-5 py-4 pr-12">
             <Settings className="text-muted-foreground size-5 shrink-0" />
             <div className="min-w-0">
@@ -384,7 +385,13 @@ function UpdateCheckerRow() {
           </div>
           <div className="min-w-0">
             <p className="text-sm font-medium">{t("appVersion", { version: __APP_VERSION__ })}</p>
-            <p className="text-muted-foreground truncate text-xs">{statusText}</p>
+            <p
+              className={`truncate text-xs ${
+                checkError || updateError ? "text-destructive" : "text-muted-foreground"
+              }`}
+            >
+              {statusText}
+            </p>
           </div>
         </div>
         <div className="shrink-0">

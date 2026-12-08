@@ -2,6 +2,13 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## [0.3.5] - 2026-12-08
+
+### Changed
+
+- Aligned `SettingsDialog` (`src/components/settings/settings-dialog.tsx`) with accessible `sr-only` `DialogDescription` and destructive update error status styling, and added explicit `border-border` styling to `AboutDialog` (`src/components/settings/about-dialog.tsx`).
+- Updated `@kumix/ui` (`0.9.0`) and `react-resizable-panels` (`4.27.2`).
+
 ## [0.3.4] - 2026-12-07
 
 ### Fixed
