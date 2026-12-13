@@ -1,7 +1,6 @@
 {
   "App": {
     "name": "LightRead",
-    "tagline": "Baca. Sunting. Pratinjau. Itu Saja.",
     "mode": {
       "light": "Terang",
       "dark": "Gelap",
@@ -14,6 +13,7 @@
       "restore": "Pulihkan",
       "close": "Tutup"
     },
+    "tagline": "Baca. Sunting. Pratinjau. Itu Saja.",
     "dropHere": "Jatuhkan berkas atau folder di sini",
     "dropHint": "Folder akan dibuka di penjelajah, berkas di tab baru",
     "commandFailed": "Tindakan gagal: {error}"
@@ -175,6 +175,10 @@
     "changedDirtyBanner": "Berkas ini berubah di disk. Suntingan Anda yang belum disimpan tetap dijaga.",
     "changedBanner": "Berkas ini berubah di disk.",
     "reloadFromDisk": "Muat ulang dari disk",
+    "reloadDiscardTitle": "Buang perubahan yang belum disimpan?",
+    "reloadDiscardDescription": "Muat ulang dari disk akan mengganti perubahan yang belum disimpan di {name}. Tindakan ini tidak bisa dibatalkan.",
+    "reloadDiscardConfirm": "Buang dan muat ulang",
+    "reloadDiscardCancel": "Lanjut edit",
     "keepMine": "Pertahankan milik saya",
     "truncatedBanner": "Berkas besar — hanya menampilkan 10 MB pertama. Hanya-baca.",
     "lossyBanner": "Pengkodean non-UTF-8 terdeteksi — dibuka dengan karakter pengganti. Hanya-baca.",

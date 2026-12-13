@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileUp, FolderDown } from "lucide-react";
@@ -15,8 +15,6 @@ import {
   getCliArgs,
   getFileMetadata,
   isTauri,
-  pickFile,
-  pickFolder,
   readAppConfig,
   supportsInAppUpdates,
 } from "@/lib/tauri-api";
@@ -31,26 +29,6 @@ export default function App() {
   const updaterT = useTranslations("Updater");
   const [isDragOver, setIsDragOver] = useState(false);
   const [configHydrated, setConfigHydrated] = useState(!isTauri());
-  const openFile = useStore((s) => s.openFile);
-  const openFolder = useStore((s) => s.openFolder);
-
-  const handleOpenFile = useCallback(async () => {
-    const path = await pickFile();
-    if (path) await openFile(path);
-  }, [openFile]);
-
-  const handleOpenFolder = useCallback(async () => {
-    const path = await pickFolder();
-    if (path) await openFolder(path);
-  }, [openFolder]);
-
-  useEffect(() => {
-    window.__lightread = {
-      openFile: handleOpenFile,
-      openFolder: handleOpenFolder,
-    };
-  }, [handleOpenFile, handleOpenFolder]);
-
   // Restore last session's workspace folder + tabs (or open path from CLI arg)
   useEffect(() => {
     let cancelled = false;
@@ -157,7 +135,7 @@ export default function App() {
       if (cancelled) return;
       for (const p of s.sessionTabs) {
         if (cancelled) return;
-        await s.openFile(p, { recordRecent: false }).catch(() => {});
+        await s.openFile(p, { recordRecent: false, background: true }).catch(() => {});
       }
       if (cancelled) return;
       if (s.sessionActive && useStore.getState().tabs.some((t) => t.id === s.sessionActive)) {
@@ -259,6 +237,7 @@ export default function App() {
         } else if (payload.type === "drop") {
           setIsDragOver(false);
           for (const p of payload.paths) {
+            const { openFile, openFolder } = useStore.getState();
             try {
               const meta = await getFileMetadata(p);
               if (meta.is_dir) {
@@ -281,7 +260,7 @@ export default function App() {
       cancelled = true;
       unlisten?.();
     };
-  }, [openFile, openFolder]);
+  }, []);
 
   // Show a one-time confirmation toast after restarting into a newly installed version,
   // waiting until OS config hydration completes so disk `lastNotifiedVersion` isn't raced.

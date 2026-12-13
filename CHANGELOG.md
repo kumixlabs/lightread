@@ -2,6 +2,29 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## [0.3.6] - 2026-12-13
+
+### Fixed
+
+- **Reload from disk no longer discards unsaved edits silently**: the changed-file banner's "Reload from disk" button now asks for confirmation (`ConfirmDialog`) whenever the tab has a dirty draft, matching `UnsavedChangesDialog` on tab close.
+- **Relative images in standalone Markdown files** (`![](img.png)`) no longer fail with 403: `openFile` grants asset scope for the file's own directory when the opened file is Markdown, not just the file itself.
+- **External-change detection after save on Linux**: saving is a rename-replace, which gives the file a new inode, and inotify kept watching the old one. `saveTab` now re-arms the single-file watch after writing (a cheap no-op on Windows, which watches the parent directory).
+- `dirname("C:/file.md")` returns `C:/` instead of `C:`.
+
+### Changed
+
+- **Session restore opens tabs in the background**: `openFile` accepts `{ background: true }`, so restored tabs no longer activate one by one (each activation mounted a keep-alive viewer) and no longer flash the loading skeleton over the active tab.
+- **Large text files read less**: `read_text_file` / `read_text_file_lossy` read at most a 32 MB prefix, cut back to a UTF-8 / UTF-16 code-point boundary so strict decoding still succeeds, instead of shipping up to 100 MB over IPC for the frontend to discard everything past 10M chars. The visible result is unchanged.
+- Replaced the `window.__lightread` side-channel with `openFilePicker` / `openFolderPicker` store actions (toolbar, sidebar, welcome screen, keyboard shortcuts).
+- Rust crate is `rlib`-only (`crate-type = ["rlib"]`, mobile entry point removed); desktop builds never needed `staticlib` / `cdylib`.
+- `opener:default` capability replaced by explicit `opener:allow-open-url` + `opener:allow-default-urls`; the unused `allow-reveal-item-in-dir` is gone.
+- CI installs the Bun version pinned in `package.json` (`packageManager`) instead of `latest`.
+- Dependencies: `@kumix/ui` 0.10.0, `@kumix/utils` 0.3.1, `lucide-react` 1.91.0, `react-resizable-panels` 4.27.3, `use-intl` 4.16.2, `@tauri-apps/cli` 2.13.1, `@biomejs/biome` 2.6.11, `@types/node` 26.6.12; `package.json` now declares `engines` (Node ≥ 24, Bun ≥ 1.4) and `packageManager: bun@1.4.5`; Rust `Cargo.lock` refreshed.
+
+### Removed
+
+- Unused `@tauri-apps/plugin-log` (JS package + `log:default` capability; the Rust log plugin stays) and `class-variance-authority`.
+
 ## [0.3.5] - 2026-12-08
 
 ### Changed

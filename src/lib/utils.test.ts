@@ -21,6 +21,8 @@ describe("basename/dirname/extname", () => {
     expect(basename("D:\\a\\b\\c.md")).toBe("c.md");
     expect(dirname("/a/b/c.md")).toBe("/a/b");
     expect(dirname("D:\\a\\b\\c.md")).toBe("D:/a/b");
+    expect(dirname("C:/a.md")).toBe("C:/");
+    expect(dirname("D:\\a.md")).toBe("D:/");
     expect(extname("D:\\a\\ARCHIVE.TAR.GZ")).toBe(".gz");
     expect(extname("noext")).toBe("");
   });

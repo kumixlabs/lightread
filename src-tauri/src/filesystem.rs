@@ -20,6 +20,9 @@ pub struct FileMetadata {
 }
 
 pub const MAX_TEXT_SIZE: u64 = 100 * 1024 * 1024;
+/// The frontend keeps at most 10M UTF-16 units, which never needs more than 32 MB
+/// of UTF-8/UTF-16 text; reading further only bloats the IPC payload.
+const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
 
 const IGNORED_DIRS: &[&str] = &[
     ".git",
@@ -84,6 +87,41 @@ pub fn decode_utf16(bytes: &[u8], lossy: bool) -> Option<String> {
     }
 }
 
+/// Read the head of a text file of known `len`, cut back to a code-point boundary
+/// so strict decoding still succeeds on the truncated prefix.
+pub fn read_text_prefix(path: &Path, len: u64, limit: u64) -> Result<Vec<u8>, String> {
+    let limit = len.min(limit);
+    let mut bytes = Vec::with_capacity(limit as usize);
+    std::fs::File::open(path)
+        .map_err(|e| e.to_string())?
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if len > limit {
+        if is_utf16(&bytes) {
+            let body = 2 + (bytes.len() - 2) / 2 * 2;
+            bytes.truncate(body);
+            if body >= 4 {
+                let (lo, hi) = (bytes[body - 2], bytes[body - 1]);
+                let unit = if bytes.starts_with(&[0xFE, 0xFF]) {
+                    u16::from_be_bytes([lo, hi])
+                } else {
+                    u16::from_le_bytes([lo, hi])
+                };
+                // Never leave a trailing high surrogate for the strict decoder.
+                if (0xD800..=0xDBFF).contains(&unit) {
+                    bytes.truncate(body - 2);
+                }
+            }
+        } else if let Err(e) = std::str::from_utf8(&bytes) {
+            if e.error_len().is_none() {
+                bytes.truncate(e.valid_up_to());
+            }
+        }
+    }
+    Ok(bytes)
+}
+
 pub fn is_binary_start(bytes: &[u8]) -> bool {
     if bytes.is_empty() || is_utf16(bytes) {
         return false;
@@ -122,7 +160,7 @@ pub async fn read_text_file(path: String) -> Result<String, String> {
                 MAX_TEXT_SIZE / 1024 / 1024
             ));
         }
-        let mut bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let mut bytes = read_text_prefix(path, metadata.len(), MAX_READ_BYTES)?;
         if is_binary_start(&bytes) {
             return Err("binary_file".to_string());
         }
@@ -147,7 +185,7 @@ pub async fn read_text_file_lossy(path: String) -> Result<String, String> {
         if metadata.len() > MAX_TEXT_SIZE {
             return Err("File too large".to_string());
         }
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let bytes = read_text_prefix(path, metadata.len(), MAX_READ_BYTES)?;
         if let Some(text) = decode_utf16(&bytes, true) {
             return Ok(text);
         }
@@ -500,6 +538,33 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_read_text_prefix_cuts_on_code_point_boundary() {
+        let dir = std::env::temp_dir().join(format!("lightread-prefix-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 3 × 4-byte chars, limit cuts through the second one.
+        let utf8 = dir.join("utf8.txt");
+        std::fs::write(&utf8, "😀😀😀").unwrap();
+        assert_eq!(read_text_prefix(&utf8, 12, 7).unwrap(), "😀".as_bytes());
+        assert_eq!(
+            read_text_prefix(&utf8, 12, 12).unwrap(),
+            "😀😀😀".as_bytes()
+        );
+
+        // BOM + 😀 (surrogate pair) + "a" + lone high surrogate; the cut lands after it.
+        let le = dir.join("le.txt");
+        std::fs::write(
+            &le,
+            [0xFF, 0xFE, 0x3D, 0xD8, 0x00, 0xDE, b'a', 0, 0x00, 0xD8],
+        )
+        .unwrap();
+        let bytes = read_text_prefix(&le, 12, 10).unwrap();
+        assert_eq!(decode_utf16(&bytes, false).as_deref(), Some("😀a"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn test_utf16_decoded_as_text() {

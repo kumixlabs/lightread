@@ -14,6 +14,8 @@ import {
   grantAssetScope,
   isTauri,
   loadFile,
+  pickFile,
+  pickFolder,
   pickSavePath,
   readDirectory,
   renamePath,
@@ -25,7 +27,7 @@ import {
   writeAppConfig,
   writeTextFile,
 } from "@/lib/tauri-api";
-import { basename, extname, toPosix } from "@/lib/utils";
+import { basename, dirname, extname, toPosix } from "@/lib/utils";
 import type {
   AppSettings,
   CodeTheme,
@@ -89,6 +91,7 @@ function queueWatch<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const inflightOpenFiles = new Map<string, Promise<void>>();
+let checking: Promise<boolean> | null = null;
 const UPDATE_CHECK_TIMEOUT_MS = 15_000;
 
 function setStagedUpdate(next: Update | null, downloaded: boolean) {
@@ -171,7 +174,13 @@ interface AppState {
   recents: RecentEntry[];
 
   openFolder: (path: string, options?: { recordRecent?: boolean }) => Promise<void>;
-  openFile: (path: string, options?: { recordRecent?: boolean }) => Promise<void>;
+  openFile: (
+    path: string,
+    options?: { recordRecent?: boolean; background?: boolean },
+  ) => Promise<void>;
+  /** OS "Open File" / "Open Folder" dialog, then `openFile` / `openFolder`. */
+  openFilePicker: () => Promise<void>;
+  openFolderPicker: () => Promise<void>;
   closeTab: (tabId: string) => void;
   closeOtherTabs: (tabId: string) => void;
   closeAllTabs: () => void;
@@ -359,17 +368,9 @@ function formatError(err: unknown): string {
 
 async function ensureDownloaded(set: (partial: Partial<AppState>) => void): Promise<Update | null> {
   if (import.meta.env.DEV) return null;
-  let update = stagedUpdate;
-  if (!update) {
-    const found = await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
-    if (!found || found.available === false) {
-      setStagedUpdate(null, false);
-      set({ updateAvailable: null, updatePendingRestart: false });
-      return null;
-    }
-    update = found;
-    setStagedUpdate(update, false);
-  }
+  if (!(await useStore.getState().checkForUpdates())) return null;
+  const update = stagedUpdate;
+  if (!update) return null;
   set({ updateAvailable: update.version });
   if (!stagedDownloaded) {
     set({ updateProgress: { received: 0, total: null } });
@@ -573,27 +574,48 @@ export const useStore = create<AppState>()(
         }
       },
 
-      openFile: async (rawPath: string, options?: { recordRecent?: boolean }) => {
+      openFilePicker: async () => {
+        const path = await pickFile();
+        if (path) await get().openFile(path);
+      },
+
+      openFolderPicker: async () => {
+        const path = await pickFolder();
+        if (path) await get().openFolder(path);
+      },
+
+      openFile: async (
+        rawPath: string,
+        options?: { recordRecent?: boolean; background?: boolean },
+      ) => {
         const path = toPosix(rawPath);
+        // Background opens (session restore) add the tab without activating it or
+        // flashing the loading skeleton: every activation mounts a keep-alive viewer.
+        const background = options?.background === true;
         const existing = get().tabs.find((t) => toPosix(t.file.path) === path);
         if (existing) {
-          set({ activeTabId: existing.id });
+          if (!background) set({ activeTabId: existing.id });
           return;
         }
         const pending = inflightOpenFiles.get(path);
         if (pending) {
           await pending;
           const opened = get().tabs.find((t) => toPosix(t.file.path) === path);
-          if (opened) set({ activeTabId: opened.id });
+          if (opened && !background) set({ activeTabId: opened.id });
           return;
         }
         const job = (async () => {
-          set({ fileLoading: true, fileError: null });
+          if (!background) set({ fileLoading: true, fileError: null });
           try {
             // Await first: authorize asset scope before the file viewer renders.
             await grantAssetScope(path, false).catch(() => {});
             const loaded = await loadFile(path);
             const file = { ...loaded, path };
+            // `![](img.png)` in a standalone markdown file loads through the asset
+            // protocol, so its own directory must be in scope, not just the file.
+            if (file.viewerType === "markdown") {
+              await grantAssetScope(dirname(path), false).catch(() => {});
+            }
             const tab: Tab = {
               id: path,
               file,
@@ -603,15 +625,21 @@ export const useStore = create<AppState>()(
                   : undefined,
             };
             set((state) => {
+              const activate = !background || state.activeTabId === null;
+              const fileLoading = background ? state.fileLoading : false;
               const dup = state.tabs.find((t) => toPosix(t.file.path) === path);
               if (dup) {
-                return { activeTabId: dup.id, fileLoading: false, sessionRestored: true };
+                return {
+                  activeTabId: activate ? dup.id : state.activeTabId,
+                  fileLoading,
+                  sessionRestored: true,
+                };
               }
               const isThisPath = (p: string) => toPosix(p) === path;
               return {
                 tabs: [...state.tabs, tab],
-                activeTabId: tab.id,
-                fileLoading: false,
+                activeTabId: activate ? tab.id : state.activeTabId,
+                fileLoading,
                 sessionRestored: true,
                 changedFiles: filterOutPaths(state.changedFiles, isThisPath),
                 missingFiles: filterOutPaths(state.missingFiles, isThisPath),
@@ -1037,6 +1065,10 @@ export const useStore = create<AppState>()(
           stampSelfWrite(tab.file.path);
           markTreeRead();
           await writeTextFile(tab.file.path, savedDraft);
+          // The save is a rename-replace, so the file gets a new inode. Linux inotify
+          // follows the old one, which would blind us to later external edits; re-arming
+          // swaps in a fresh watch (a cheap no-op on Windows, which watches the folder).
+          queueWatch(() => startFileWatch(tab.file.path)).catch(() => {});
           const normPath = toPosix(tab.file.path);
           const isMatch = (p: string) => toPosix(p) === normPath;
           set((state) => ({
@@ -1204,30 +1236,35 @@ export const useStore = create<AppState>()(
         }
       },
 
-      checkForUpdates: async () => {
-        if (!isTauri() || (!import.meta.env.DEV && !(await supportsInAppUpdates()))) {
-          set({ updateUnsupported: true, updateError: null });
-          return false;
-        }
-        if (updateInFlight) return Boolean(stagedUpdate && get().updateAvailable);
-        if (stagedUpdate && get().updateAvailable) {
-          set({ updateError: null });
+      checkForUpdates: () => {
+        checking ??= (async () => {
+          if (!isTauri() || (!import.meta.env.DEV && !(await supportsInAppUpdates()))) {
+            set({ updateUnsupported: true, updateError: null });
+            return false;
+          }
+          // Already resolved this launch: skip the duplicate network check.
+          if (stagedUpdate && get().updateAvailable) {
+            set({ updateError: null });
+            return true;
+          }
+          const update = await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
+          if (!update || update.available === false) {
+            setStagedUpdate(null, false);
+            set({ updateAvailable: null, updatePendingRestart: false, updateUnsupported: false });
+            return false;
+          }
+          if (import.meta.env.DEV) {
+            // A dev build can inspect available releases without staging an installer.
+            await update.close?.().catch(() => {});
+          } else {
+            setStagedUpdate(update, false);
+          }
+          set({ updateAvailable: update.version, updateError: null, updateUnsupported: false });
           return true;
-        }
-        const update = await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
-        if (!update || update.available === false) {
-          setStagedUpdate(null, false);
-          set({ updateAvailable: null, updatePendingRestart: false, updateUnsupported: false });
-          return false;
-        }
-        if (import.meta.env.DEV) {
-          // A dev build can inspect available releases without staging an installer.
-          await update.close().catch(() => {});
-        } else {
-          setStagedUpdate(update, false);
-        }
-        set({ updateAvailable: update.version, updateError: null, updateUnsupported: false });
-        return true;
+        })().finally(() => {
+          checking = null;
+        });
+        return checking;
       },
 
       downloadUpdate: async () => {

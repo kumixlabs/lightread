@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { isTauri, pickFile, pickFolder } from "@/lib/tauri-api";
+import { isTauri } from "@/lib/tauri-api";
 import { canFindInTab, DEFAULT_SETTINGS, useStore } from "@/stores/app-store";
 
 export function useKeyboardShortcuts() {
@@ -117,16 +117,12 @@ export function useKeyboardShortcuts() {
 
       if (ctrl && shift && key === "o" && !inModal) {
         e.preventDefault();
-        pickFolder().then((p) => {
-          if (p) s.openFolder(p);
-        });
+        void s.openFolderPicker();
         return;
       }
       if (ctrl && !shift && key === "o" && !inModal) {
         e.preventDefault();
-        pickFile().then((p) => {
-          if (p) s.openFile(p);
-        });
+        void s.openFilePicker();
         return;
       }
       if (ctrl && !shift && key === "s" && !inModal) {

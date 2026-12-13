@@ -41,6 +41,7 @@ let checkImpl: () => Promise<{
 } | null> = async () => null;
 let relaunchImpl = async () => {};
 let startFileWatchImpl = async (_path: string, _recursive?: boolean): Promise<void> => {};
+let grantedScopes: [string, boolean][] = [];
 let stopAllWatchesImpl = async (): Promise<void> => {};
 let readDirectoryImpl = async (_path: string, _maxDepth?: number) => [] as [];
 
@@ -66,7 +67,9 @@ mock.module("@/lib/tauri-api", () => ({
   }),
   fileExists: async () => true,
   getCliArgs: async () => [],
-  grantAssetScope: async () => {},
+  grantAssetScope: async (path: string, isDir?: boolean) => {
+    grantedScopes.push([path, !!isDir]);
+  },
   startFileWatch: (path: string, recursive?: boolean) => startFileWatchImpl(path, recursive),
   createFile: async () => {},
   createDir: async () => {},
@@ -125,6 +128,7 @@ describe("app-store save, close, and watcher invariants", () => {
     startFileWatchImpl = async () => {};
     stopAllWatchesImpl = async () => {};
     readDirectoryImpl = async () => [];
+    grantedScopes = [];
     isTauriVal = false;
     checkImpl = async () => null;
     relaunchImpl = async () => {};
@@ -144,6 +148,17 @@ describe("app-store save, close, and watcher invariants", () => {
     isTauriVal = true;
     await useStore.getState().checkForUpdates();
     isTauriVal = false;
+  });
+
+  it("shares concurrent update checks", async () => {
+    isTauriVal = true;
+    const check = mock(async () => null);
+    checkImpl = check;
+    const { checkForUpdates } = useStore.getState();
+    const first = checkForUpdates();
+    expect(checkForUpdates()).toBe(first);
+    await first;
+    expect(check).toHaveBeenCalledTimes(1);
   });
 
   it("refuses to save truncated or lossy files (no file loss)", async () => {
@@ -515,6 +530,41 @@ describe("app-store save, close, and watcher invariants", () => {
 
     expect(useStore.getState().workspace.rootPath).toBe("D:/ws/second");
     expect(events).toEqual(["stopAll", "start:D:/ws/second"]);
+  });
+
+  it("opens markdown files with their directory in asset scope for relative images", async () => {
+    loadFileImpl = (path: string) => makeFile(path, { extension: ".md", viewerType: "markdown" });
+    await useStore.getState().openFile("D:/docs/readme.md");
+    expect(grantedScopes).toEqual([
+      ["D:/docs/readme.md", false],
+      ["D:/docs", false],
+    ]);
+  });
+
+  it("background opens add tabs without stealing the active tab", async () => {
+    await useStore.getState().openFile("D:/ws/first.ts");
+    await useStore.getState().openFile("D:/ws/second.ts", { background: true });
+    expect(useStore.getState().tabs.map((t) => t.id)).toEqual([
+      "D:/ws/first.ts",
+      "D:/ws/second.ts",
+    ]);
+    expect(useStore.getState().activeTabId).toBe("D:/ws/first.ts");
+
+    // With nothing active there is nothing to protect; it still becomes active.
+    useStore.setState({ tabs: [], activeTabId: null });
+    await useStore.getState().openFile("D:/ws/only.ts", { background: true });
+    expect(useStore.getState().activeTabId).toBe("D:/ws/only.ts");
+  });
+
+  it("re-arms the file watch after saving (rename-replace gives the file a new inode)", async () => {
+    const watches: string[] = [];
+    startFileWatchImpl = async (path: string) => {
+      watches.push(path);
+    };
+    seedTab({ id: "D:/ws/dirty.ts", file: makeFile("D:/ws/dirty.ts"), draft: "changed" });
+    expect(await useStore.getState().saveTab("D:/ws/dirty.ts")).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(watches).toEqual(["D:/ws/dirty.ts"]);
   });
 
   it("preserves session fields in persisted JSON until sessionRestored is true", () => {

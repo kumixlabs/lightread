@@ -1,7 +1,6 @@
 {
   "App": {
     "name": "LightRead",
-    "tagline": "Read. Edit. Preview. Nothing Else.",
     "mode": {
       "light": "Light",
       "dark": "Dark",
@@ -14,6 +13,7 @@
       "restore": "Restore",
       "close": "Close"
     },
+    "tagline": "Read. Edit. Preview. Nothing Else.",
     "dropHere": "Drop files or folder here",
     "dropHint": "Folders will open in explorer, files in new tabs",
     "commandFailed": "Action failed: {error}"
@@ -175,6 +175,10 @@
     "changedDirtyBanner": "This file changed on disk. Your unsaved edits are kept.",
     "changedBanner": "This file changed on disk.",
     "reloadFromDisk": "Reload from disk",
+    "reloadDiscardTitle": "Discard unsaved edits?",
+    "reloadDiscardDescription": "Reloading from disk replaces your unsaved edits in {name}. This cannot be undone.",
+    "reloadDiscardConfirm": "Discard and reload",
+    "reloadDiscardCancel": "Keep editing",
     "keepMine": "Keep mine",
     "truncatedBanner": "Large file — showing first 10 MB only. Read-only.",
     "lossyBanner": "Non-UTF-8 encoding detected — opened with replacement characters. Read-only.",

@@ -11,14 +11,13 @@ import { FileTree } from "@/components/explorer/file-tree";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/stores/app-store";
 
-const lr = () => window.__lightread;
-
 export function Sidebar() {
   const t = useTranslations("Sidebar");
   const rootPath = useStore((s) => s.workspace.rootPath);
   const fileSearch = useStore((s) => s.fileSearch);
   const setFileSearch = useStore((s) => s.setFileSearch);
   const collapseAll = useStore((s) => s.collapseAll);
+  const openFolderPicker = useStore((s) => s.openFolderPicker);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const hasFolder = !!rootPath;
@@ -99,7 +98,12 @@ export function Sidebar() {
             <p className="text-sm font-medium">{t("noFolder")}</p>
             <p className="text-muted-foreground mt-0.5 text-xs">{t("noFolderHint")}</p>
           </div>
-          <Button variant="outline" size="sm" className="mt-1" onClick={() => lr()?.openFolder()}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-1"
+            onClick={() => void openFolderPicker()}
+          >
             <FolderOpen className="size-4" />
             {t("openFolder")}
           </Button>

@@ -2,6 +2,7 @@ import { Component, type ReactNode, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CircleAlert, RefreshCw, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { ConfirmDialog } from "@kumix/ui/custom/confirm-dialog";
 import { Button } from "@kumix/ui/ui/button";
 import { Skeleton } from "@kumix/ui/ui/skeleton";
 import { CodeViewer } from "@/components/viewers/code-viewer";
@@ -95,6 +96,7 @@ export function ViewerRouter() {
   // (hidden) afterwards so scroll / zoom / mode survive tab switches.
   // Prune closed tabs so the set doesn't grow unbounded.
   const [mounted, setMounted] = useState<Set<string>>(() => new Set());
+  const [confirmReload, setConfirmReload] = useState(false);
   const tabIds = useMemo(() => new Set(tabs.map((t) => t.id)), [tabs]);
   useEffect(() => {
     if (!activeTabId) return;
@@ -238,6 +240,7 @@ export function ViewerRouter() {
 
   const { file } = activeTab;
   const isChanged = changedFiles.has(file.path);
+  const dirty = activeTab.draft !== undefined && activeTab.draft !== file.content;
   const isMissing = missingFiles.has(file.path);
 
   const renderViewer = (tab: Tab) => {
@@ -360,16 +363,14 @@ export function ViewerRouter() {
         <div className="flex items-center justify-between gap-2 border-b border-yellow-500/30 bg-yellow-500/10 px-4 py-2 text-[13px] text-yellow-700 dark:text-yellow-400">
           <span className="flex items-center gap-2">
             <AlertTriangle className="size-3.5" />
-            {activeTab.draft !== undefined && activeTab.draft !== file.content
-              ? t("changedDirtyBanner")
-              : t("changedBanner")}
+            {dirty ? t("changedDirtyBanner") : t("changedBanner")}
           </span>
           <div className="flex items-center gap-1">
             <Button
               size="sm"
               variant="ghost"
               className="h-6 gap-1.5 px-2 text-xs"
-              onClick={() => reloadFile(activeTab.id)}
+              onClick={() => (dirty ? setConfirmReload(true) : reloadFile(activeTab.id))}
             >
               <RefreshCw className="size-3" />
               {t("reloadFromDisk")}
@@ -421,6 +422,18 @@ export function ViewerRouter() {
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={confirmReload}
+        onOpenChange={setConfirmReload}
+        title={t("reloadDiscardTitle")}
+        description={t("reloadDiscardDescription", { name: file.name })}
+        confirmText={t("reloadDiscardConfirm")}
+        cancelText={t("reloadDiscardCancel")}
+        onConfirm={() => {
+          setConfirmReload(false);
+          reloadFile(activeTab.id);
+        }}
+      />
     </div>
   );
 }

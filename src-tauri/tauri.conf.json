@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "LightRead",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "identifier": "com.lightread.app",
   "build": {
     "frontendDist": "../dist",
@@ -68,8 +68,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDMyOTk5RThGQzY2RjZDRUIKUldUcmJHL0dqNTZaTXFiTVBWd0VDZlNBMFZjMm5XK0hsbi85Y3RpUTI1M2lBNnorUmdQbDlMRCsK",
-      "endpoints": ["https://github.com/kumixlabs/lightread/releases/latest/download/latest.json"]
+      "endpoints": ["https://github.com/kumixlabs/lightread/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDMyOTk5RThGQzY2RjZDRUIKUldUcmJHL0dqNTZaTXFiTVBWd0VDZlNBMFZjMm5XK0hsbi85Y3RpUTI1M2lBNnorUmdQbDlMRCsK"
     }
   }
 }

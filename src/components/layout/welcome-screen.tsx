@@ -4,8 +4,6 @@ import { useTranslations } from "use-intl";
 import { Button } from "@kumix/ui/ui/button";
 import { useStore } from "@/stores/app-store";
 
-const lr = () => window.__lightread;
-
 const SHORTCUT_KEYS = [
   { keys: "Ctrl+O", keyId: "openFile" },
   { keys: "Ctrl+Shift+O", keyId: "openFolder" },
@@ -32,6 +30,8 @@ export function WelcomeScreen() {
   const recents = useStore((s) => s.recents);
   const openFile = useStore((s) => s.openFile);
   const openFolder = useStore((s) => s.openFolder);
+  const openFolderPicker = useStore((s) => s.openFolderPicker);
+  const openFilePicker = useStore((s) => s.openFilePicker);
   const removeRecent = useStore((s) => s.removeRecent);
 
   const recentDirs = recents.filter((r) => r.isDir).slice(0, 5);
@@ -44,7 +44,7 @@ export function WelcomeScreen() {
       <p className="text-muted-foreground mt-1.5 text-base">{appT("tagline")}</p>
 
       <div className="mt-8 flex gap-2.5">
-        <Button size="lg" className="h-10 px-5" onClick={() => lr()?.openFile()}>
+        <Button size="lg" className="h-10 px-5" onClick={() => void openFilePicker()}>
           <FilePlus className="size-4" />
           {t("openFile")}
         </Button>
@@ -52,7 +52,7 @@ export function WelcomeScreen() {
           size="lg"
           variant="outline"
           className="h-10 px-5"
-          onClick={() => lr()?.openFolder()}
+          onClick={() => void openFolderPicker()}
         >
           <FolderOpen className="size-4" />
           {t("openFolder")}

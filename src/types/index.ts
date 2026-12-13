@@ -1,24 +1,8 @@
 export type FileCategory =
-  | "code"
-  | "text"
-  | "document"
-  | "data"
-  | "image"
-  | "svg"
-  | "html"
-  | "media"
-  | "unsupported";
+  "code" | "text" | "document" | "data" | "image" | "svg" | "html" | "media" | "unsupported";
 
 export type ViewerType =
-  | "code"
-  | "markdown"
-  | "text"
-  | "image"
-  | "svg"
-  | "html"
-  | "csv"
-  | "media"
-  | "unsupported";
+  "code" | "markdown" | "text" | "image" | "svg" | "html" | "csv" | "media" | "unsupported";
 
 export interface FileTypeDefinition {
   id: string;

@@ -42,6 +42,7 @@ export function dirname(path: string): string {
   const idx = normalized.lastIndexOf("/");
   if (idx === -1) return "";
   if (idx === 0) return "/";
+  if (idx === 2 && normalized[1] === ":") return normalized.slice(0, 3);
   // Slice the NORMALIZED string — slicing the original leaks a trailing `\`
   // when separator counts differ between the two forms.
   return normalized.slice(0, idx);
