@@ -21,9 +21,8 @@ A clear and concise description of what you expected to happen.
 
 **Environment:**
 
-- LightRead version: [e.g., 0.3.4]
+- App version: [e.g., 0.1.0]
 - OS: [e.g., Windows 11, macOS 15, Ubuntu 24.04]
-- File type(s) involved: [e.g., .md, .mp4, folder of mixed files]
 
 **Additional context**
 Add any other context about the problem here, such as error messages, stack traces, or screenshots.

@@ -17,5 +17,5 @@ assignees: ""
 
 ## Environment (if relevant)
 
-- LightRead version:
+- App version:
 - OS:
