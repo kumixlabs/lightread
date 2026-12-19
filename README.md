@@ -62,6 +62,8 @@ Grab the latest release for your platform from [GitHub Releases](https://github.
 
 ## Development
 
+- [Bun](https://bun.sh/) 1.5.0 or higher
+
 ```bash
 bun install                                        # install deps
 bun run lint                                       # Biome check

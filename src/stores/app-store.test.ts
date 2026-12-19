@@ -83,6 +83,7 @@ mock.module("@/lib/tauri-api", () => ({
   pickSavePath: () => pickSavePathImpl(),
   pickFolder: async () => null,
   openInDefaultApp: async () => {},
+  isDevBuild: false,
   isTauri: () => isTauriVal,
   supportsInAppUpdates: async () => supportsInAppUpdatesVal,
   readAppConfig: async () => null,

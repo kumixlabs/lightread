@@ -1,5 +1,7 @@
 # Build & Validation Commands
 
+Use Bun 1.5.0, as pinned in `package.json`.
+
 - `bun install` — install dependencies
 - `bun test` — run unit tests (Bun test runner)
 - `bun run types:check` — typecheck all project references (`tsc -b`)

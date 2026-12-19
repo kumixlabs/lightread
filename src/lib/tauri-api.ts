@@ -144,6 +144,8 @@ export async function openSafeExternalUrl(href: string): Promise<void> {
   await openExternalUrl(href);
 }
 
+export const isDevBuild = import.meta.env.DEV;
+
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
