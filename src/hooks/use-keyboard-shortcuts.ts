@@ -14,7 +14,7 @@ export function useKeyboardShortcuts() {
         s.setSettingsOpen(false);
         return;
       }
-      if (s.pendingClose) return; // dialog handles its own keys
+      if (s.pendingClose || s.pendingOverwrite) return; // dialog handles its own keys
       if (s.projectSearchOpen) {
         s.setProjectSearchOpen(false);
         return;
@@ -38,7 +38,7 @@ export function useKeyboardShortcuts() {
       s.settingsOpen ||
       s.projectSearchOpen ||
       s.recentOpen ||
-      Boolean(s.pendingClose) ||
+      Boolean(s.pendingClose || s.pendingOverwrite) ||
       Boolean(
         document.querySelector(
           '[role="dialog"]:not([data-closed]):not([hidden]), [role="alertdialog"]:not([data-closed]):not([hidden])',

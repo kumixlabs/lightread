@@ -2,6 +2,27 @@
 
 All notable changes to LightRead will be documented in this file.
 
+## [0.3.7] - 2026-12-28
+
+### Added
+
+- Windows Settings now shows the estimated WebView2 disk cache size and offers **Clear cache** below the update button. Clearing requires confirmation and preserves cookies, local storage, and sign-in data.
+
+### Changed
+
+- Raised the minimum Bun version to 1.5.0. CI and release builds use the version in `package.json`.
+- Updated frontend dependencies, including `@kumix/ui` 0.11.0 and Geist 6.0.1, and refreshed Rust dependencies.
+
+### Fixed
+
+- Saves to the same file run in order. LightRead checks for external changes before replacing a file and asks before overwriting a conflicting version, including when closing tabs or exiting.
+- File watchers compare size and modification time instead of ignoring every change for two seconds after a save.
+- Saves preserve Unix read, write and execute permissions. File operation errors now use the selected language.
+- Save and Save As preserve UTF-8 and UTF-16 byte order marks. Temporary files no longer use predictable names that could overwrite existing files.
+- Save As now rejects non-text files and destinations open in another tab.
+- Standalone Markdown previews can load images from the same folder. Settings refreshes the cache estimate on reopen.
+- Updater tests now exercise the packaged app behavior under Bun 1.5.0.
+
 ## [0.3.6] - 2026-12-13
 
 ### Fixed

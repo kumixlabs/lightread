@@ -22,9 +22,9 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 ### Editing
 
 - **Notepad-style plain text** for `.md` source, `.txt`, `.log`, `.ini`, `.env` and friends (UTF-8 and BOM-marked UTF-16LE/BE) — a native textarea with optional synchronized line numbers and full native undo.
-- **`Ctrl+S`** save (UTF-8), **`Ctrl+Shift+S`** Save As, dirty indicator (`•`) on tabs, unsaved-change prompts on close/exit.
+- **`Ctrl+S`** save, **`Ctrl+Shift+S`** Save As (text files only, preserving UTF-8 and UTF-16 encoding and BOM), dirty indicator (`•`) on tabs, unsaved-change prompts on close/exit.
 - **Find & Replace** (`Ctrl+F` / `Ctrl+H`) with match case and replace-all.
-- **External changes** — auto-reload when clean; Reload/Keep-mine banner when you have unsaved edits. Your input is never lost.
+- **External changes** — clean tabs can reload automatically. If a file changes on disk while you edit, LightRead asks before overwriting it, including when you save on exit.
 
 ### Workspace
 
@@ -43,6 +43,7 @@ A lightweight document reader & editor for Windows, macOS, and Linux. Think Wind
 - **Drag & drop** — drop files or folders directly into the window to open.
 - **Single-instance & associations** — "Open with LightRead" file associations (`.md`, `.markdown`, `.txt`, `.log`, plus Explorer context-menu integration).
 - **Settings reset** — confirmed "Reset to defaults" restoring settings and window geometry.
+- **Clear cache (Windows)** — In Settings, under Application & Updates, check the estimated cache size and confirm **Clear cache** to remove cached images and files. Cookies, sign-in data, and preferences are not cleared. The option appears only when the app can measure its WebView2 disk cache.
 
 ## Download
 

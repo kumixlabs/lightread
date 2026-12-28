@@ -44,19 +44,20 @@ export { toPosix };
 export const STORAGE_KEY = "lightread-store";
 export const DIRTY_UPDATE_ERROR = "ERR_DIRTY_TABS";
 
-// Path â time of our own write. Watcher events within the window are ours,
-// not external edits (debouncer fires ~500ms after the fs write).
-const selfWrites = new Map<string, number>();
-const SELF_WRITE_WINDOW_MS = 2000;
+const saves = new Map<string, Promise<unknown>>();
 
-/** Prune stale entries so the map doesn't grow unbounded in long sessions. */
-function stampSelfWrite(path: string) {
-  selfWrites.set(toPosix(path), Date.now());
-  // Lazy prune: only when map gets large enough to care.
-  if (selfWrites.size > 50) {
-    const cutoff = Date.now() - SELF_WRITE_WINDOW_MS * 2;
-    for (const [k, v] of selfWrites) if (v < cutoff) selfWrites.delete(k);
-  }
+function saveKey(path: string) {
+  return /^[a-z]:/i.test(path) || path.startsWith("//") ? path.toLowerCase() : path;
+}
+
+function queueSave<T>(paths: string[], run: () => Promise<T>): Promise<T> {
+  const keys = paths.map(saveKey);
+  const pending = keys.map((key) => saves.get(key)).filter(Boolean);
+  const job = pending.length ? Promise.allSettled(pending).then(run) : run();
+  for (const key of keys) saves.set(key, job);
+  return job.finally(() => {
+    for (const key of keys) if (saves.get(key) === job) saves.delete(key);
+  });
 }
 
 // Tree refresh guard: on some filesystems (WSL inotify, drvfs) merely READING a
@@ -147,7 +148,24 @@ interface AppState {
   lastNotifiedVersion: string | null;
 
   fileLoading: boolean;
-  fileError: string | null;
+  fileError:
+    | string
+    | {
+        key:
+          | "invalidName"
+          | "createFailed"
+          | "renameFailed"
+          | "targetExists"
+          | "deleteFailed"
+          | "deleteDirty"
+          | "saveFailed"
+          | "saveTruncated"
+          | "saveLossy";
+        name: string;
+        reason?: string;
+      }
+    | null;
+  pendingOverwrite: { path: string; resolve: (ok: boolean) => void } | null;
   changedFiles: Set<string>;
   /** Open tabs whose file vanished from disk (external delete). */
   missingFiles: Set<string>;
@@ -203,7 +221,7 @@ interface AppState {
   toggleSidebar: () => void;
 
   reloadFile: (tabId: string) => Promise<void>;
-  markFileChanged: (path: string) => void;
+  markFileChanged: (path: string) => Promise<void>;
   clearFileChanged: (path: string) => void;
   clearMissing: (path: string) => void;
   /** Ask the active viewer to scroll to a line once it is showing `path`. */
@@ -507,6 +525,7 @@ export const useStore = create<AppState>()(
       changedFiles: new Set<string>(),
       missingFiles: new Set<string>(),
       pendingClose: null,
+      pendingOverwrite: null,
       pendingReveal: null,
       updateAvailable: null,
       updateProgress: null,
@@ -531,7 +550,7 @@ export const useStore = create<AppState>()(
           // Authorize asset scope and read only top-level entries in parallel;
           // subdirectories load lazily when expanded.
           const [, tree] = await Promise.all([
-            grantAssetScope(path, true).catch(() => {}),
+            grantAssetScope(path, true, true).catch(() => {}),
             readDirectory(path, 0),
           ]);
           if (seq !== openFolderSeq) return;
@@ -615,7 +634,7 @@ export const useStore = create<AppState>()(
             // `![](img.png)` in a standalone markdown file loads through the asset
             // protocol, so its own directory must be in scope, not just the file.
             if (file.viewerType === "markdown") {
-              await grantAssetScope(dirname(path), false).catch(() => {});
+              await grantAssetScope(dirname(path), true, false).catch(() => {});
             }
             const tab: Tab = {
               id: path,
@@ -800,6 +819,7 @@ export const useStore = create<AppState>()(
         const prevDraft = tab.draft;
         try {
           const file = await loadFile(tab.file.path);
+          if (get().tabs.find((t) => t.id === tabId)?.file !== tab.file) return;
           const normPath = toPosix(tab.file.path);
           const isMatch = (p: string) => toPosix(p) === normPath;
           set((state) => ({
@@ -826,30 +846,24 @@ export const useStore = create<AppState>()(
         }
       },
 
-      markFileChanged: (rawPath: string) => {
+      markFileChanged: async (rawPath: string) => {
         const path = toPosix(rawPath);
-        const wrote = selfWrites.get(path);
-        if (wrote && Date.now() - wrote < SELF_WRITE_WINDOW_MS) return; // our own save
-        const tab = get().tabs.find((t) => toPosix(t.file.path) === path);
-        if (!tab) return;
-        // Never auto-overwrite unsaved edits â surface the banner instead.
-        if (isDirty(tab) || tab.file.truncated) {
-          set((state) => {
-            const next = new Set(state.changedFiles);
-            next.add(path);
-            return { changedFiles: next };
-          });
+        const pending = saves.get(saveKey(path));
+        if (pending) await pending.catch(() => {});
+        const file = get().tabs.find((t) => t.file.path === path)?.file;
+        if (!file) return;
+        if (file.modified !== undefined) {
+          const meta = await getFileMetadata(path, true).catch(() => null);
+          if (meta && !meta.is_dir && meta.modified === file.modified && meta.size === file.size)
+            return;
+        }
+        const tab = get().tabs.find((t) => t.file.path === path);
+        if (!tab || tab.file !== file) return;
+        if (!isDirty(tab) && !file.truncated && get().settings.autoRefresh) {
+          await get().reloadFile(tab.id);
           return;
         }
-        if (get().settings.autoRefresh) {
-          get().reloadFile(tab.id);
-          return;
-        }
-        set((state) => {
-          const next = new Set(state.changedFiles);
-          next.add(path);
-          return { changedFiles: next };
-        });
+        set((state) => ({ changedFiles: new Set(state.changedFiles).add(path) }));
       },
 
       clearFileChanged: (rawPath: string) =>
@@ -907,7 +921,7 @@ export const useStore = create<AppState>()(
         const name = rawName.trim();
         set({ creating: null });
         if (!name || name === "." || name === ".." || /[\\/]/.test(name)) {
-          set({ fileError: `Invalid name: "${name}"` });
+          set({ fileError: { key: "invalidName", name } });
           return;
         }
         const path = `${toPosix(creating.parentPath)}/${name}`;
@@ -916,7 +930,7 @@ export const useStore = create<AppState>()(
           else await createDir(path);
           await get().refreshTree();
         } catch (e) {
-          set({ fileError: `Could not create "${name}": ${String(e)}` });
+          set({ fileError: { key: "createFailed", name, reason: String(e) } });
         }
       },
 
@@ -928,7 +942,7 @@ export const useStore = create<AppState>()(
         const name = rawName.trim();
         set({ renamingPath: null });
         if (!name || name === "." || name === ".." || /[\\/]/.test(name)) {
-          set({ fileError: `Invalid name: "${name}"` });
+          set({ fileError: { key: "invalidName", name } });
           return;
         }
         const from = renamingPath;
@@ -940,7 +954,10 @@ export const useStore = create<AppState>()(
         try {
           await renamePath(from, to);
           const meta = await getFileMetadata(to).catch(() => null);
-          if (meta) await grantAssetScope(to, meta.is_dir).catch(() => {});
+          if (meta) await grantAssetScope(to, meta.is_dir, meta.is_dir).catch(() => {});
+          if (meta && !meta.is_dir && detectFileType(name).viewer === "markdown") {
+            await grantAssetScope(dirname(to), true, false).catch(() => {});
+          }
           // Retarget open tabs whose file/folder moved (keeps draft + dirty state),
           // swap their file watch to the new path, and keep expanded dirs open.
           for (const t of get().tabs) {
@@ -1007,10 +1024,15 @@ export const useStore = create<AppState>()(
               ),
             };
           });
-          selfWrites.delete(toPosix(from));
           await get().refreshTree();
         } catch (e) {
-          set({ fileError: `Could not rename to "${name}": ${String(e)}` });
+          set({
+            fileError: {
+              key: String(e) === "target_exists" ? "targetExists" : "renameFailed",
+              name,
+              reason: String(e),
+            },
+          });
         }
       },
 
@@ -1025,18 +1047,16 @@ export const useStore = create<AppState>()(
         });
         if (affected.some(isDirty)) {
           set({
-            fileError:
-              "Cannot delete: an open tab for this item has unsaved changes. Save or discard them first.",
+            fileError: { key: "deleteDirty", name: basename(path) },
           });
           return;
         }
         try {
           await deletePath(path);
-          selfWrites.delete(toPosix(path));
           for (const t of affected) get().closeTab(t.id);
           await get().refreshTree();
         } catch (e) {
-          set({ fileError: `Could not delete: ${String(e)}` });
+          set({ fileError: { key: "deleteFailed", name: basename(path), reason: String(e) } });
         }
       },
 
@@ -1048,57 +1068,88 @@ export const useStore = create<AppState>()(
         }));
       },
 
-      saveTab: async (tabId: string) => {
-        const tab = get().tabs.find((t) => t.id === tabId);
-        if (!tab || !isDirty(tab)) return true;
-        // Hard invariant (No File Loss): truncated/lossy content must never be
-        // written back â the original bytes would be destroyed. Use Save As.
-        if (tab.file.truncated || tab.file.lossy) {
-          set({
-            fileError: `Cannot save ${tab.file.name}: file is ${
-              tab.file.truncated ? "truncated" : "not valid UTF-8"
-            }. Original bytes stay untouched.`,
-          });
-          return false;
-        }
-        const savedDraft = tab.draft!;
-        try {
-          stampSelfWrite(tab.file.path);
-          markTreeRead();
-          await writeTextFile(tab.file.path, savedDraft);
-          // The save is a rename-replace, so the file gets a new inode. Linux inotify
-          // follows the old one, which would blind us to later external edits; re-arming
-          // swaps in a fresh watch (a cheap no-op on Windows, which watches the folder).
-          queueWatch(() => startFileWatch(tab.file.path)).catch(() => {});
-          const normPath = toPosix(tab.file.path);
-          const isMatch = (p: string) => toPosix(p) === normPath;
-          set((state) => ({
-            tabs: state.tabs.map((t) =>
-              t.id === tabId
-                ? {
-                    ...t,
-                    file: {
-                      ...t.file,
-                      content: savedDraft,
-                      size: new Blob([savedDraft]).size,
-                      lossy: false,
+      saveTab: (tabId: string) =>
+        queueSave([tabId], async () => {
+          const tab = get().tabs.find((t) => t.id === tabId);
+          if (!tab || !isDirty(tab)) return true;
+          const { file } = tab;
+          if (file.truncated || file.lossy) {
+            set({
+              fileError: { key: file.truncated ? "saveTruncated" : "saveLossy", name: file.name },
+            });
+            return false;
+          }
+          const savedDraft = tab.draft!;
+          try {
+            const write = (expected?: [number, number]) => {
+              markTreeRead();
+              return writeTextFile(file.path, savedDraft, file.encoding, expected);
+            };
+            let result: [number, number | null] | undefined;
+            if (!get().changedFiles.has(file.path)) {
+              try {
+                result = await write(
+                  file.modified === undefined ? undefined : [file.size, file.modified],
+                );
+              } catch (e) {
+                if (String(e) !== "file_changed") throw e;
+                set((state) => ({ changedFiles: new Set(state.changedFiles).add(file.path) }));
+              }
+            }
+            if (!result) {
+              if (get().pendingOverwrite) return false;
+              const confirmed = await new Promise<boolean>((resolve) => {
+                set({
+                  pendingOverwrite: {
+                    path: file.path,
+                    resolve: (ok) => {
+                      set({ pendingOverwrite: null });
+                      resolve(ok);
                     },
-                    // Keep any keystrokes typed while `writeTextFile` awaited.
-                    draft: t.draft !== savedDraft ? t.draft : undefined,
-                  }
-                : t,
-            ),
-            changedFiles: filterOutPaths(state.changedFiles, isMatch),
-            missingFiles: filterOutPaths(state.missingFiles, isMatch),
-            fileError: null,
-          }));
-          return true;
-        } catch (e) {
-          // Keep dirty state â never lose user input.
-          set({ fileError: `Failed to save ${tab.file.name}: ${String(e)}` });
-          return false;
-        }
-      },
+                  },
+                });
+              });
+              const current = get().tabs.find((t) => t.id === tabId);
+              if (!confirmed || current?.file !== file || current.draft !== savedDraft)
+                return false;
+              result = await write();
+            }
+            const [size, modified] = result;
+            if (get().tabs.find((t) => t.id === tabId)?.file !== file) return false;
+            // The save is a rename-replace, so the file gets a new inode. Linux inotify
+            // follows the old one, which would blind us to later external edits; re-arming
+            // swaps in a fresh watch (a cheap no-op on Windows, which watches the folder).
+            queueWatch(() => startFileWatch(tab.file.path)).catch(() => {});
+            const normPath = toPosix(tab.file.path);
+            const isMatch = (p: string) => toPosix(p) === normPath;
+            set((state) => ({
+              tabs: state.tabs.map((t) =>
+                t.id === tabId
+                  ? {
+                      ...t,
+                      file: {
+                        ...t.file,
+                        content: savedDraft,
+                        modified: modified ?? undefined,
+                        size,
+                        lossy: false,
+                      },
+                      // Keep any keystrokes typed while `writeTextFile` awaited.
+                      draft: t.draft !== savedDraft ? t.draft : undefined,
+                    }
+                  : t,
+              ),
+              changedFiles: filterOutPaths(state.changedFiles, isMatch),
+              missingFiles: filterOutPaths(state.missingFiles, isMatch),
+              fileError: null,
+            }));
+            return true;
+          } catch (e) {
+            // Keep dirty state â never lose user input.
+            set({ fileError: { key: "saveFailed", name: tab.file.name, reason: String(e) } });
+            return false;
+          }
+        }),
 
       saveActiveTab: async () => {
         const id = get().activeTabId;
@@ -1108,44 +1159,74 @@ export const useStore = create<AppState>()(
       saveTabAs: async (tabId: string) => {
         const tab = get().tabs.find((t) => t.id === tabId);
         if (!tab) return;
-        // Truncated/lossy content must not be silently written anywhere â
-        // the user would believe they saved the full file.
+        if (["image", "media", "unsupported"].includes(tab.file.viewerType)) {
+          set({ fileError: "save_text_only" });
+          return;
+        }
         if (tab.file.truncated || tab.file.lossy) {
           set({
-            fileError: `Save As unavailable for ${tab.file.name}: file is ${
-              tab.file.truncated ? "truncated" : "not valid UTF-8"
-            }. Original bytes stay untouched.`,
+            fileError: {
+              key: tab.file.truncated ? "saveTruncated" : "saveLossy",
+              name: tab.file.name,
+            },
           });
           return;
         }
-        const rawNextPath = await pickSavePath(tab.file.name);
+        let rawNextPath: string | null;
+        try {
+          rawNextPath = await pickSavePath(tab.file.name);
+        } catch (e) {
+          set({ fileError: { key: "saveFailed", name: tab.file.name, reason: String(e) } });
+          return;
+        }
         if (!rawNextPath) return;
         const nextPath = toPosix(rawNextPath);
-        const contents = tab.draft ?? tab.file.content;
-        try {
-          stampSelfWrite(nextPath);
-          markTreeRead();
-          await writeTextFile(nextPath, contents);
-          await grantAssetScope(nextPath, false).catch(() => {});
-          queueWatch(() => stopFileWatch(tab.file.path)).catch(() => {});
-          const file = withUpdatedPath(tab.file, nextPath, {
-            content: contents,
-            size: new Blob([contents]).size,
-            lossy: false,
-          });
-          set((state) => {
-            const mdPreview = state.settings.markdownDefaultMode === "preview";
-            const oldPosix = toPosix(tab.file.path);
-            const newPosix = toPosix(nextPath);
-            const isAffected = (p: string) => {
-              const np = toPosix(p);
-              return np === oldPosix || np === newPosix;
-            };
-            return {
-              tabs: state.tabs
-                // If the destination file was already open in another tab, replace it so IDs stay unique.
-                .filter((t) => t.id === tabId || toPosix(t.file.path) !== newPosix)
-                .map((t) => {
+        if (saveKey(nextPath) === saveKey(tabId)) {
+          await get().saveTab(tabId);
+          return;
+        }
+        return queueSave([tabId, nextPath], async () => {
+          const current = get().tabs.find((t) => t.id === tabId);
+          if (
+            !current ||
+            current.file.truncated ||
+            current.file.lossy ||
+            current.file.viewerType !== tab.file.viewerType
+          )
+            return;
+          const destinationOpen = () =>
+            get().tabs.some((t) => t.id !== tabId && saveKey(t.file.path) === saveKey(nextPath));
+          if (destinationOpen()) {
+            set({ fileError: "save_target_open" });
+            return;
+          }
+          const contents = current.draft ?? current.file.content;
+          try {
+            markTreeRead();
+            const [size, modified] = await writeTextFile(nextPath, contents, current.file.encoding);
+            await grantAssetScope(nextPath, false).catch(() => {});
+            const file = withUpdatedPath(current.file, nextPath, {
+              modified: modified ?? undefined,
+              content: contents,
+              size,
+              lossy: false,
+            });
+            if (file.viewerType === "markdown") {
+              await grantAssetScope(dirname(nextPath), true, false).catch(() => {});
+            }
+            if (destinationOpen() || get().tabs.find((t) => t.id === tabId)?.file !== current.file)
+              return;
+            queueWatch(() => stopFileWatch(tab.file.path)).catch(() => {});
+            set((state) => {
+              const mdPreview = state.settings.markdownDefaultMode === "preview";
+              const oldPosix = toPosix(tab.file.path);
+              const newPosix = toPosix(nextPath);
+              const isAffected = (p: string) => {
+                const np = toPosix(p);
+                return np === oldPosix || np === newPosix;
+              };
+              return {
+                tabs: state.tabs.map((t) => {
                   if (t.id !== tabId) return t;
                   const previewMode =
                     file.viewerType === t.file.viewerType
@@ -1161,22 +1242,28 @@ export const useStore = create<AppState>()(
                     previewMode,
                   };
                 }),
-              activeTabId: state.activeTabId === tabId ? nextPath : state.activeTabId,
-              changedFiles: filterOutPaths(state.changedFiles, isAffected),
-              missingFiles: filterOutPaths(state.missingFiles, isAffected),
-              fileError: null,
-            };
-          });
-          get().addRecent({ path: nextPath, name: file.name, isDir: false, openedAt: Date.now() });
-          try {
-            await queueWatch(() => startFileWatch(nextPath));
+                activeTabId: state.activeTabId === tabId ? nextPath : state.activeTabId,
+                changedFiles: filterOutPaths(state.changedFiles, isAffected),
+                missingFiles: filterOutPaths(state.missingFiles, isAffected),
+                fileError: null,
+              };
+            });
+            get().addRecent({
+              path: nextPath,
+              name: file.name,
+              isDir: false,
+              openedAt: Date.now(),
+            });
+            try {
+              await queueWatch(() => startFileWatch(nextPath));
+            } catch (e) {
+              console.warn("[lightread] Failed start file watch:", nextPath, e);
+            }
           } catch (e) {
-            console.warn("[lightread] Failed start file watch:", nextPath, e);
+            // Keep original tab path and unsaved draft intact on write failure.
+            set({ fileError: { key: "saveFailed", name: basename(nextPath), reason: String(e) } });
           }
-        } catch (e) {
-          // Keep original tab path and unsaved draft intact on write failure.
-          set({ fileError: `Failed to save ${basename(nextPath)}: ${String(e)}` });
-        }
+        });
       },
 
       setPreviewMode: (tabId: string, preview: boolean) => {
@@ -1206,6 +1293,11 @@ export const useStore = create<AppState>()(
 
         // Drop tabs (only reached when every save succeeded or user chose discard).
         const dropIds = pending.closeTargetIds ?? pending.tabIds;
+        if (
+          action === "save" &&
+          get().tabs.some((t) => (pending.exitAfter || dropIds.includes(t.id)) && isDirty(t))
+        )
+          return;
         const dropPaths = new Set<string>();
         for (const id of dropIds) {
           const tab = get().tabs.find((t) => t.id === id);
@@ -1312,6 +1404,7 @@ export const useStore = create<AppState>()(
       },
 
       requestAppExit: async () => {
+        if (get().pendingOverwrite) return;
         const dirty = get().tabs.filter((t) => isDirty(t));
         if (dirty.length > 0) {
           set({ pendingClose: { tabIds: dirty.map((t) => t.id), exitAfter: true } });

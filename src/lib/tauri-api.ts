@@ -29,22 +29,22 @@ export async function readDirectory(path: string, maxDepth: number = 0): Promise
   return entries.map(convertNode);
 }
 
-export async function readTextFile(path: string): Promise<string> {
-  return invoke<string>("read_text_file", { path });
+async function readTextFile(path: string) {
+  return invoke<[string, NonNullable<LoadedFile["encoding"]>]>("read_text_file", { path });
 }
 
 export async function readTextFileLossy(path: string): Promise<string> {
   return invoke<string>("read_text_file_lossy", { path });
 }
 
-export async function getFileMetadata(path: string) {
+export async function getFileMetadata(path: string, statOnly = false) {
   return invoke<{
     size: number;
     is_dir: boolean;
     is_binary: boolean;
     modified: number | null;
     extension: string | null;
-  }>("get_file_metadata", { path });
+  }>("get_file_metadata", { path, statOnly });
 }
 
 export async function fileExists(path: string): Promise<boolean> {
@@ -56,8 +56,12 @@ export async function getCliArgs(): Promise<string[]> {
 }
 
 /** Grant asset-protocol access to a user-opened path (file or folder). */
-export async function grantAssetScope(path: string, isDir: boolean): Promise<void> {
-  await invoke("grant_asset_scope", { path, isDir });
+export async function grantAssetScope(
+  path: string,
+  isDir: boolean,
+  recursive = false,
+): Promise<void> {
+  await invoke("grant_asset_scope", { path, isDir, recursive });
 }
 
 export async function startFileWatch(path: string, recursive = false): Promise<void> {
@@ -106,8 +110,13 @@ export async function searchInProject(
   return invoke<SearchMatch[]>("search_in_project", { root, query, caseSensitive });
 }
 
-export async function writeTextFile(path: string, contents: string): Promise<void> {
-  await invoke("write_text_file", { path, contents });
+export function writeTextFile(
+  path: string,
+  contents: string,
+  encoding: LoadedFile["encoding"] = "utf8",
+  expected?: [number, number],
+) {
+  return invoke<[number, number | null]>("write_text_file", { path, contents, encoding, expected });
 }
 
 export async function pickFile(): Promise<string | null> {
@@ -160,6 +169,14 @@ export async function writeAppConfig(content: string): Promise<void> {
 export async function supportsInAppUpdates(): Promise<boolean> {
   if (!isTauri()) return false;
   return invoke<boolean>("supports_in_app_updates").catch(() => false);
+}
+
+export async function getCacheSize(): Promise<number | null> {
+  return isTauri() ? invoke<number | null>("cache_size") : null;
+}
+
+export function clearCache(): Promise<void> {
+  return invoke<void>("clear_cache");
 }
 
 export async function resetWindowState(): Promise<void> {
@@ -215,9 +232,10 @@ export async function loadFile(path: string): Promise<LoadedFile> {
   }
 
   let content: string;
+  let encoding: LoadedFile["encoding"];
   let lossy = false;
   try {
-    content = await readTextFile(path);
+    [content, encoding] = await readTextFile(path);
   } catch (err) {
     if (String(err) !== "encoding_error") throw err;
     content = await readTextFileLossy(path);
@@ -242,6 +260,7 @@ export async function loadFile(path: string): Promise<LoadedFile> {
     category: typeDef.category,
     modified: meta.modified ?? undefined,
     truncated,
+    encoding,
     lossy,
   };
 }

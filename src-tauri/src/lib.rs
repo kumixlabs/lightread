@@ -1,3 +1,4 @@
+mod cache;
 mod filesystem;
 mod search;
 mod snap_layout;
@@ -169,6 +170,8 @@ pub fn run() {
             supports_in_app_updates,
             toggle_devtools,
             snap_layout::set_maximize_button_rect,
+            cache::cache_size,
+            cache::clear_cache,
             window_state::reset_window_state,
         ])
         .build(tauri::generate_context!())

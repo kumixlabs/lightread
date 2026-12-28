@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 const ROOT = resolve(import.meta.dirname, "../..");
 
 describe("version sync", () => {
-  test("package.json, tauri.conf.json, and Cargo.toml share the same version", () => {
+  test("Tauri, Cargo and the PRD match package.json", () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8")) as {
       version: string;
     };
@@ -18,5 +18,7 @@ describe("version sync", () => {
     expect(pkg.version).toBeTruthy();
     expect(tauriConf.version).toBe(pkg.version);
     expect(cargoVersion).toBe(pkg.version);
+    const prd = readFileSync(resolve(ROOT, "LightRead-PRD.md"), "utf8");
+    expect(prd.match(/^\*\*Status:\*\* .*`v([^`]+)`/m)?.[1]).toBe(pkg.version);
   });
 });

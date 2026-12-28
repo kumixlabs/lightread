@@ -171,14 +171,7 @@ pub fn update_window_geometry(window: &WebviewWindow, force_flush: bool) {
                 let _ = std::fs::create_dir_all(parent);
             }
             if let Ok(json) = serde_json::to_string(&to_save) {
-                let tmp = path.with_extension("json.tmp");
-                if std::fs::write(&tmp, json).is_ok() {
-                    if std::fs::rename(&tmp, &path).is_err() {
-                        let _ = std::fs::remove_file(&tmp);
-                    }
-                } else {
-                    let _ = std::fs::remove_file(&tmp);
-                }
+                let _ = crate::filesystem::atomic_write(&path, json.as_bytes());
             }
         }
     }

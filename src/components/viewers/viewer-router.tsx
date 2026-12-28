@@ -71,13 +71,28 @@ export function ViewerRouter() {
   const tabs = useStore((s) => s.tabs);
   const fileLoading = useStore((s) => s.fileLoading);
   const fileError = useStore((s) => s.fileError);
-  // Rust error codes → localized text; anything else (OS error strings) passes through.
-  const fileErrorText =
-    fileError === "binary_file"
-      ? t("binaryFile")
-      : fileError === "encoding_error"
-        ? t("encodingError")
-        : fileError;
+  function errorText() {
+    if (fileError && typeof fileError === "object") {
+      return t(fileError.key, { name: fileError.name, reason: fileError.reason ?? "" });
+    }
+    switch (fileError) {
+      case "binary_file":
+        return t("binaryFile");
+      case "encoding_error":
+        return t("encodingError");
+      case "file_too_large":
+        return t("fileTooLarge");
+      case "not_directory":
+        return t("notDirectory");
+      case "save_text_only":
+        return t("saveTextOnly");
+      case "save_target_open":
+        return t("saveTargetOpen");
+      default:
+        return fileError;
+    }
+  }
+  const fileErrorText = errorText();
   const changedFiles = useStore((s) => s.changedFiles);
   const missingFiles = useStore((s) => s.missingFiles);
   const settings = useStore((s) => s.settings);

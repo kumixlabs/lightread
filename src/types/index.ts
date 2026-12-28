@@ -30,6 +30,7 @@ export interface LoadedFile {
   language?: string;
   category: FileCategory;
   modified?: number;
+  encoding?: "utf8" | "utf8bom" | "utf16le" | "utf16be";
   truncated?: boolean;
   lossy?: boolean;
 }

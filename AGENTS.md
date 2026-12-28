@@ -33,6 +33,7 @@ Use Bun 1.5.0, as pinned in `package.json`.
   - Use validated deep `merge` (`sanitizeSettings`) for `settings` so newly added keys keep defaults and unknown persisted values (`theme`/`locale`/`codeTheme`) safely fall back.
   - Persisted in store: `settings`, `recents`, `lastNotifiedVersion`, `sessionRootPath`, `sessionTabs`, `sessionActive`.
   - Dual-write persistence: Synchronous `localStorage` for instant zero-flicker startup + Rust async disk write to OS config directory.
+- **Windows cache** (`src-tauri/src/cache.rs`): `cache_size` estimates the default WebView2 disk cache. Hide the Settings action when the estimate is unavailable. After confirmation, `clear_cache` verifies the active profile and requests only `COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE`. Never accept paths or deletion flags from the frontend, delete profile files directly, or clear all browsing data.
 - **Updater (`@tauri-apps/plugin-updater`)**:
   - Background check + `downloadUpdate()` runs automatically on launch (`updatePendingRestart = true`), while `install()` -> `relaunch()` runs ONLY when the user manually clicks **Restart to update** in `TitleBar` or `SettingsDialog` (and enforces the unsaved-tab guard). Never call `downloadAndInstall()`.
 - **Config Directory**: `%APPDATA%\lightread\` (Windows) or `~/.config/lightread/` (macOS/Linux).
@@ -40,7 +41,7 @@ Use Bun 1.5.0, as pinned in `package.json`.
   - `config.json`: App store state (settings, recents, session).
   - `window-state.json`: Window dimensions, position coordinates, and maximized state.
 - **Rust Backend (`src-tauri/src/`)**:
-  - `filesystem.rs`: async (`spawn_blocking`) UTF-8, BOM-marked UTF-16LE/BE, and lossy text read/write, directory enumeration (zero-syscall sort, single-level lazy expansion), metadata, create, rename, trash deletion (`delete_path` via OS trash), dynamic asset scoping, serialized/atomic app config read/write.
+  - `filesystem.rs`: async (`spawn_blocking`) encoding-preserving UTF-8 and BOM-marked UTF-16LE/BE reads and writes, read-only fallback for lossy or truncated text, directory enumeration (zero-syscall sort, single-level lazy expansion), metadata, create, rename, trash deletion (`delete_path` via OS trash), dynamic asset scoping, serialized/atomic app config read/write.
   - `window_state.rs`: Window geometry tracking, auto-save on resize/move (debounced), flush on close/exit, multi-monitor bounds validation, startup restore, and reset.
   - `watchers.rs`: Async recursive workspace filesystem watcher (ignoring `.git`/`node_modules`/`target`/etc.) and single-file watcher using `notify-debouncer-mini`.
   - `search.rs`: Non-blocking project search (`tauri::async_runtime::spawn_blocking`) with UTF-16LE/BE decoding, 8 KB binary sniff, and symlink cycle guard (`HashSet<PathBuf>`).
@@ -71,7 +72,7 @@ Use Bun 1.5.0, as pinned in `package.json`.
   - All workspace, recents, tab, and expanded folder paths in frontend state MUST be normalized to POSIX forward slashes (`/`) via `toPosix()` in `src/lib/utils.ts`.
 - **Watcher Echo Suppression**:
   - On WSL and Windows drvfs, reading directories triggers watcher events. `markTreeRead()` and `treeEventGuard` suppress echoes after programmatic reads.
-  - Saving a file records a timestamp in `selfWrites` (`stampSelfWrite`) to ignore the app's own write events.
+  - Saves queue per path. Watcher events wait for pending writes and compare size and modification time before suppressing echoes.
 - **Sidebar & Layout Stability**:
   - Sidebar width uses fixed pixel behavior (`groupResizeBehavior="preserve-pixel-size"`). It must not stretch or shrink with window resizing.
   - Settings writes for sidebar width occur only on direct user pointer release (`meta.isUserInteraction`).

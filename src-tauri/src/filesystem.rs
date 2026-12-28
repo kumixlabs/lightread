@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -54,7 +54,6 @@ pub fn is_utf16(bytes: &[u8]) -> bool {
 }
 
 /// Decode BOM-marked UTF-16 to UTF-8; `None` when the input has no UTF-16 BOM.
-/// Saving such a file converts it to UTF-8 (the editor only writes UTF-8).
 pub fn decode_utf16(bytes: &[u8], lossy: bool) -> Option<String> {
     let (body, big_endian) = if bytes.starts_with(&[0xFE, 0xFF]) {
         (&bytes[2..], true)
@@ -148,30 +147,49 @@ pub fn is_binary_start(bytes: &[u8]) -> bool {
     ratio > 0.1
 }
 
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextEncoding {
+    Utf8,
+    Utf8Bom,
+    Utf16Le,
+    Utf16Be,
+}
+
+fn decode_text(mut bytes: Vec<u8>) -> Result<(String, TextEncoding), String> {
+    if is_binary_start(&bytes) {
+        return Err("binary_file".into());
+    }
+    if is_utf16(&bytes) {
+        let encoding = if bytes[0] == 0xff {
+            TextEncoding::Utf16Le
+        } else {
+            TextEncoding::Utf16Be
+        };
+        return decode_utf16(&bytes, false)
+            .map(|text| (text, encoding))
+            .ok_or_else(|| "encoding_error".into());
+    }
+    let encoding = if bytes.starts_with(b"\xef\xbb\xbf") {
+        bytes.drain(..3);
+        TextEncoding::Utf8Bom
+    } else {
+        TextEncoding::Utf8
+    };
+    String::from_utf8(bytes)
+        .map(|text| (text, encoding))
+        .map_err(|_| "encoding_error".into())
+}
+
 #[tauri::command]
-pub async fn read_text_file(path: String) -> Result<String, String> {
+pub async fn read_text_file(path: String) -> Result<(String, TextEncoding), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let path = Path::new(&path);
         let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
         if metadata.len() > MAX_TEXT_SIZE {
-            return Err(format!(
-                "File too large: {} MB (max {} MB)",
-                metadata.len() / 1024 / 1024,
-                MAX_TEXT_SIZE / 1024 / 1024
-            ));
+            return Err("file_too_large".into());
         }
-        let mut bytes = read_text_prefix(path, metadata.len(), MAX_READ_BYTES)?;
-        if is_binary_start(&bytes) {
-            return Err("binary_file".to_string());
-        }
-        if let Some(text) = decode_utf16(&bytes, false) {
-            return Ok(text);
-        }
-        // Strip UTF-8 BOM so editors/previews never see a stray U+FEFF.
-        if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-            bytes.drain(0..3);
-        }
-        String::from_utf8(bytes).map_err(|_| "encoding_error".to_string())
+        decode_text(read_text_prefix(path, metadata.len(), MAX_READ_BYTES)?)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -183,7 +201,7 @@ pub async fn read_text_file_lossy(path: String) -> Result<String, String> {
         let path = Path::new(&path);
         let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
         if metadata.len() > MAX_TEXT_SIZE {
-            return Err("File too large".to_string());
+            return Err("file_too_large".into());
         }
         let bytes = read_text_prefix(path, metadata.len(), MAX_READ_BYTES)?;
         if let Some(text) = decode_utf16(&bytes, true) {
@@ -198,19 +216,84 @@ pub async fn read_text_file_lossy(path: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    replace_file(path, bytes, None).map(|_| ())
+}
+
+fn modified_time(meta: &std::fs::Metadata) -> Option<f64> {
+    meta.modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs_f64())
+}
+
+fn replace_file(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<(u64, f64)>,
+) -> std::io::Result<Option<f64>> {
+    let mut tmp =
+        tempfile::NamedTempFile::new_in(path.parent().ok_or(std::io::ErrorKind::InvalidInput)?)?;
+    tmp.write_all(bytes)?;
+    let meta = match path.metadata() {
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    if let Some((size, modified)) = expected {
+        if !meta.as_ref().is_some_and(|m| {
+            m.len() == size && modified_time(m).is_some_and(|t| (t - modified).abs() < 0.000001)
+        }) {
+            return Err(std::io::Error::other("file_changed"));
+        }
+    }
+    #[cfg(unix)]
+    if let Some(meta) = meta {
+        use std::os::unix::fs::PermissionsExt;
+        // Never transfer setuid/setgid to replacement content.
+        let mode = meta.permissions().mode() & 0o777;
+        tmp.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(mode))?;
+    }
+    let saved = tmp.persist(path)?;
+    Ok(saved.metadata().ok().and_then(|m| modified_time(&m)))
+}
+
+fn encode_text(contents: String, encoding: TextEncoding) -> Vec<u8> {
+    match encoding {
+        TextEncoding::Utf8 => contents.into_bytes(),
+        TextEncoding::Utf8Bom => {
+            let mut bytes = contents.into_bytes();
+            bytes.splice(..0, [0xef, 0xbb, 0xbf]);
+            bytes
+        }
+        TextEncoding::Utf16Le | TextEncoding::Utf16Be => {
+            let encode = if matches!(encoding, TextEncoding::Utf16Le) {
+                u16::to_le_bytes
+            } else {
+                u16::to_be_bytes
+            };
+            std::iter::once(0xfeff)
+                .chain(contents.encode_utf16())
+                .flat_map(encode)
+                .collect()
+        }
+    }
+}
+
 #[tauri::command]
-pub async fn write_text_file(path: String, contents: String) -> Result<(), String> {
+pub async fn write_text_file(
+    path: String,
+    contents: String,
+    encoding: TextEncoding,
+    expected: Option<(u64, f64)>,
+) -> Result<(usize, Option<f64>), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        // Write-then-rename: a crash mid-write never truncates the original file.
-        let tmp = format!("{path}.lightread.tmp");
-        std::fs::write(&tmp, contents.as_bytes()).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            e.to_string()
-        })?;
-        std::fs::rename(&tmp, &path).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            e.to_string()
-        })
+        let bytes = encode_text(contents, encoding);
+        let modified =
+            replace_file(Path::new(&path), &bytes, expected).map_err(|e| e.to_string())?;
+        Ok((bytes.len(), modified))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -227,7 +310,7 @@ pub async fn read_directory(
     tauri::async_runtime::spawn_blocking(move || {
         let dir = Path::new(&path);
         if !dir.is_dir() {
-            return Err("Not a directory".to_string());
+            return Err("not_directory".into());
         }
         // Canonicalize to detect symlink cycles: if a symlink points back to an
         // ancestor we've already visited, skip it to avoid infinite recursion.
@@ -319,12 +402,15 @@ fn read_directory_inner(
 }
 
 #[tauri::command]
-pub async fn get_file_metadata(path: String) -> Result<FileMetadata, String> {
+pub async fn get_file_metadata(
+    path: String,
+    stat_only: Option<bool>,
+) -> Result<FileMetadata, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let path = Path::new(&path);
         let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
 
-        let is_binary = if metadata.is_dir() {
+        let is_binary = if stat_only.unwrap_or(false) || metadata.is_dir() {
             false
         } else {
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -338,11 +424,7 @@ pub async fn get_file_metadata(path: String) -> Result<FileMetadata, String> {
             size: metadata.len(),
             is_dir: metadata.is_dir(),
             is_binary,
-            modified: metadata
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs_f64()),
+            modified: modified_time(&metadata),
             extension: path.extension().map(|e| e.to_string_lossy().into_owned()),
         })
     })
@@ -381,7 +463,7 @@ pub fn create_dir(path: String) -> Result<(), String> {
 #[tauri::command]
 pub fn rename_path(from: String, to: String) -> Result<(), String> {
     if Path::new(&to).exists() {
-        return Err("target already exists".into());
+        return Err("target_exists".into());
     }
     std::fs::rename(&from, &to).map_err(|e| e.to_string())
 }
@@ -398,11 +480,16 @@ pub async fn delete_path(path: String) -> Result<(), String> {
 /// cannot cover "open anything from anywhere" — the user action here is the
 /// authorization.
 #[tauri::command]
-pub fn grant_asset_scope(app: tauri::AppHandle, path: String, is_dir: bool) -> Result<(), String> {
+pub fn grant_asset_scope(
+    app: tauri::AppHandle,
+    path: String,
+    is_dir: bool,
+    recursive: bool,
+) -> Result<(), String> {
     use tauri::Manager;
     let scopes = app.state::<tauri::scope::Scopes>();
     if is_dir {
-        scopes.allow_directory(&path, true)
+        scopes.allow_directory(&path, recursive)
     } else {
         scopes.allow_file(&path)
     }
@@ -424,15 +511,7 @@ fn write_app_config_sync(app: &tauri::AppHandle, content: &str) -> Result<(), St
     if let Some(parent) = config_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let tmp = config_path.with_extension("json.tmp");
-    std::fs::write(&tmp, content).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })?;
-    std::fs::rename(&tmp, &config_path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
+    atomic_write(&config_path, content.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Read app configuration JSON from standard OS config directory.
@@ -538,6 +617,49 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_save_leaves_external_edits_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        let time = replace_file(&path, b"old", None).unwrap().unwrap();
+        std::fs::write(&path, "external").unwrap();
+        let err = replace_file(&path, b"mine", Some((3, time))).unwrap_err();
+        assert_eq!(err.to_string(), "file_changed");
+        assert_eq!(std::fs::read(&path).unwrap(), b"external");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preserves_executable_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("script");
+        std::fs::write(&path, "before").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o751)).unwrap();
+        atomic_write(&path, b"after").unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o751);
+    }
+
+    #[test]
+    fn preserves_text_encoding_and_unrelated_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        let other = dir.path().join("note.lightread.tmp");
+        std::fs::write(&other, "keep").unwrap();
+        for bytes in [
+            b"A".as_slice(),
+            b"\xef\xbb\xbfA",
+            b"\xff\xfeA\0",
+            b"\xfe\xff\0A",
+        ] {
+            let (text, encoding) = decode_text(bytes.to_vec()).unwrap();
+            assert_eq!(text, "A");
+            atomic_write(&path, &encode_text(text, encoding)).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "keep");
+    }
 
     #[test]
     fn test_read_text_prefix_cuts_on_code_point_boundary() {

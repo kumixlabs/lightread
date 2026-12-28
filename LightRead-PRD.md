@@ -2,7 +2,7 @@
 
 **Product:** LightRead\
 **Tagline:** Read. Edit. Preview. Nothing Else.\
-**Status:** Released (`v0.3.4`)\
+**Status:** Released (`v0.3.7`)\
 **Platforms:** Windows, macOS, Linux\
 **Primary Audience:** Anyone who needs to open, read, and lightly edit
 documents without launching a full code editor.
@@ -155,9 +155,7 @@ architecture.
 
 ### Package Manager
 
--   Bun
-
-Use latest stable versions at implementation time.
+-   Bun 1.5.0, pinned in `package.json`.
 
 ---
 
@@ -320,7 +318,7 @@ Detection order:
 3.  Fallbacks: known image ext → `image` viewer; known audio/video ext →
     `media` viewer; otherwise binary sniff → `unsupported`; else `text`.
 
-**Editable set** = all text-based viewers (`markdown`, `text`, `code`, `csv`, `svg`, `html`) via plain-text `TextEditor`, unless read-only (`>10 MB` truncated or lossy non-UTF-8). See §14.
+**Editable set** = all text-based viewers (`markdown`, `text`, `code`, `csv`, `svg`, `html`) via plain-text `TextEditor`, unless read-only (truncated or decoded with replacement characters). See §14.
 
 ---
 
@@ -404,35 +402,33 @@ using Tauri's `convertFileSrc` asset protocol with codec fallback notice.
 ## 14.2 Which Files Are Editable
 
 -   All text-based viewer types (`markdown`, `text`, `code`, `csv`,
-    `html`, `svg`) when loaded as valid UTF-8 and under the 10 MB
-    truncation limit.
+    `html`, `svg`) when decoded without loss or truncation (see §32).
 -   Rendered/highlighted/table views remain read-only; editing always
     happens inside the plain `TextEditor` textarea.
--   Binary, `image`, `media`, `unsupported`, truncated (`>10 MB`), and
-    lossy (non-UTF-8) files are strictly read-only.
+-   Binary, image, media, unsupported, truncated and lossy files are read-only.
 
 ## 14.3 Dirty State and Saving
 
 -   Tab title shows `•` when modified.
--   `Ctrl+S` writes via a Rust command `write_text_file(path, contents)`.
--   Save writes valid UTF-8 files cleanly (`write_text_file`); lossy (non-UTF-8) and truncated (`>10 MB`) files remain strictly read-only (`lossyBanner` / `truncatedBanner`) so non-UTF-8 bytes are never silently rewritten.
+-   `Ctrl+S` queues saves per file. `write_text_file` preserves the original encoding and BOM, writes to a unique temporary file in the same directory and atomically replaces the destination. On Unix, it preserves read, write and execute permissions.
 -   On tab close or app exit with unsaved changes: Save / Don't Save /
     Cancel.
 -   `Ctrl+Shift+S`: Save As (OS save dialog; writes the draft to the
-    chosen path and retargets the tab).
+    chosen path and retargets the tab). Only complete, editable text files qualify. Destinations open in another tab are blocked.
 
 ## 14.4 External Change Conflicts
 
 -   File watcher reports external change for a file with **no local
-    edits**: auto-reload.
+    edits**: reload automatically if `autoRefresh` is enabled and the file is not truncated. Otherwise show a banner.
 -   External change for a file with **unsaved edits**: banner —
     **Reload from disk / Keep mine**. Never silently discard unsaved
     edits.
+-   Reloading a dirty tab requires confirmation. Save checks the known file size and modification time before replacement. Conflicts require confirmation even when saving on close or exit. Cancel keeps the draft open.
 -   Successful save clears the changed flag.
 
 ## 14.5 Large Files
 
--   Files above the large-file threshold (10 MB) open read-only,
+-   Text beyond 10,485,760 UTF-16 code units opens read-only,
     truncated, with a notice. Editing is disabled for truncated files.
 
 ## 14.6 Find and Replace
@@ -547,8 +543,7 @@ Display-first.
 -   Rust watcher (`notify-debouncer-mini`, debounced 500 ms) per open
     file (`file-changed`) plus recursive workspace root watch
     (`tree-changed`).
--   Frontend event `file-changed` → per §14.4 conflict rules; self-writes
-    suppressed via timestamp window.
+-   File events wait for pending saves. Matching size and modification time suppress duplicate events. Other changes follow §14.4.
 -   Watcher stopped on tab close; all stopped on workspace change/exit.
 
 ---
@@ -557,10 +552,8 @@ Display-first.
 
 -   Metadata check before load: size, binary sniff (magic bytes +
     null-byte heuristic).
--   Text files >10 MB: truncated load + banner "File truncated at 10 MB
-    — read-only".
--   Files >100 MB: refuse text load, show unsupported viewer with
-    metadata.
+-   Text reads use a 32 MiB prefix and the display limit in §14.5.
+-   Text files over 100 MiB are rejected with a localized error.
 -   Images metadata still shown; huge images render scaled.
 
 ---
@@ -579,6 +572,8 @@ Display-first.
 
 # 24. Security Architecture
 
+-   Standalone Markdown files grant nonrecursive asset access to their own directory for sibling images.
+-   Windows Settings shows **Clear cache** only when the WebView2 disk cache size is available. After confirmation, verify the active profile and clear only its disk cache, preserving cookies and local storage.
 -   CSP as configured in `tauri.conf.json` (`img-src` allows `https:` for remote Markdown images alongside local asset protocol; scripts and connections remain `'self'` / IPC-only).
 -   Markdown preview: raw HTML **stripped** (no `rehype-raw`).
 -   HTML/SVG preview: `sandbox=""` iframes — no scripts, no same-origin
@@ -595,9 +590,7 @@ Keep minimal:
 -   `core:default` (includes `core:event:default`), window fullscreen
     query/set
 -   `dialog:allow-open` (open file/folder), `dialog:allow-save` (Save As)
--   `log:default`
--   `opener:default` + `opener:allow-open-path` (external links /
-    open-with)
+-   `opener:allow-default-urls`, `opener:allow-open-url` and `opener:allow-open-path` (external links and open-with)
 -   `updater:default` (signed release checks & downloads)
 -   `process:default` (clean exit & updater relaunch)
 
@@ -728,6 +721,7 @@ src-tauri/src/
                                read_directory, get_file_metadata, file_exists,
                                get_cli_args, create_file, create_dir, rename_path,
                                delete_path, grant_asset_scope, read_app_config, write_app_config
+  cache.rs                   — Windows WebView2 disk cache estimate and cleanup
   watchers.rs                — file & recursive workspace watching
   search.rs                  — async project content search
   window_state.rs            — window geometry save/restore/reset
@@ -750,8 +744,7 @@ src-tauri/src/
 -   Read: try strict UTF-8 or BOM-marked UTF-16LE/BE (decoded to UTF-8);
     fall back to lossy read (replacement chars, displaying a read-only
     lossy banner in `ViewerRouter`).
--   Write: always UTF-8 (editing & saving a UTF-16 file converts it to
-    UTF-8); lossy-loaded files stay strictly read-only.
+-   Save and Save As preserve UTF-8 with or without BOM and BOM-marked UTF-16LE/BE. Lossy and truncated files stay read-only.
 
 ---
 
@@ -792,7 +785,7 @@ src-tauri/src/
 # 35. Acceptance Criteria
 
 1.  Opening a 5 MB `.txt` shows editable content < 200 ms.
-2.  Editing + `Ctrl+S` round-trips file content byte-for-byte (UTF-8).
+2.  Editing + `Ctrl+S` preserves the original UTF-8 or UTF-16 encoding and BOM.
 3.  Closing an edited tab prompts; Cancel keeps the tab open.
 4.  `.md` toggles Source/Preview; preview renders GFM tables and
     highlighted code blocks; raw HTML in Markdown is not rendered.

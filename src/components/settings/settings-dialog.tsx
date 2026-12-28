@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
   Download,
   Globe,
+  HardDrive,
   Loader2,
   Palette,
   RefreshCw,
@@ -13,6 +14,7 @@ import {
   Settings,
   Sparkles,
   SunMoon,
+  Trash2,
   Type,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
@@ -30,6 +32,7 @@ import {
 import { Switch } from "@kumix/ui/motion/switch";
 import { Button } from "@kumix/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@kumix/ui/ui/dialog";
+import { clearCache, getCacheSize } from "@/lib/tauri-api";
 import { formatBytes } from "@/lib/utils";
 import { DIRTY_UPDATE_ERROR, useStore } from "@/stores/app-store";
 import type { CodeTheme, Locale, Theme } from "@/types";
@@ -92,6 +95,39 @@ export function SettingsDialog() {
   const updateSettings = useStore((s) => s.updateSettings);
   const resetSettings = useStore((s) => s.resetSettings);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [cacheBytes, setCacheBytes] = useState<number | null>(null);
+  const [confirmCache, setConfirmCache] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setCacheBytes(null);
+      return;
+    }
+    if (clearing) return;
+    let active = true;
+    void getCacheSize()
+      .catch(() => null)
+      .then((size) => {
+        if (active) setCacheBytes(size);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, clearing]);
+
+  const handleClearCache = async () => {
+    setConfirmCache(false);
+    setClearing(true);
+    try {
+      await clearCache();
+      toastSuccess({ message: t("cacheCleared") });
+    } catch {
+      toastError({ message: t("cacheFailed") });
+    } finally {
+      setClearing(false);
+    }
+  };
 
   const handleReset = async () => {
     setConfirmReset(false);
@@ -272,6 +308,30 @@ export function SettingsDialog() {
 
             <SectionTitle>{t("updates")}</SectionTitle>
             <UpdateCheckerRow />
+            {cacheBytes !== null && (
+              <>
+                <div className="border-border border-t" />
+                <SettingRow
+                  icon={HardDrive}
+                  label={t("cache")}
+                  hint={t("cacheSize", { size: formatBytes(cacheBytes) })}
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={clearing || cacheBytes === 0}
+                    onClick={() => setConfirmCache(true)}
+                  >
+                    {clearing ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    )}
+                    {clearing ? t("clearingCache") : t("clearCache")}
+                  </Button>
+                </SettingRow>
+              </>
+            )}
           </div>
 
           <div className="border-border bg-muted/20 flex items-center justify-between border-t px-5 py-3">
@@ -291,6 +351,15 @@ export function SettingsDialog() {
         </DialogContent>
       </Dialog>
 
+      <ConfirmDialog
+        open={confirmCache}
+        onOpenChange={setConfirmCache}
+        title={t("cacheTitle")}
+        description={t("cacheDescription")}
+        confirmText={t("clearCache")}
+        cancelText={t("resetDialogCancel")}
+        onConfirm={() => void handleClearCache()}
+      />
       <ConfirmDialog
         open={confirmReset}
         onOpenChange={setConfirmReset}

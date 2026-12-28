@@ -27,6 +27,7 @@ if (typeof window === "undefined" || !globalThis.localStorage) {
   });
 }
 
+let disk = { size: 0, modified: 0 };
 let writeTextFileImpl = async (_path: string, _contents: string): Promise<void> => {};
 let pickSavePathImpl = async (): Promise<string | null> => null;
 let loadFileImpl = (path: string): LoadedFile => makeFile(path);
@@ -41,7 +42,7 @@ let checkImpl: () => Promise<{
 } | null> = async () => null;
 let relaunchImpl = async () => {};
 let startFileWatchImpl = async (_path: string, _recursive?: boolean): Promise<void> => {};
-let grantedScopes: [string, boolean][] = [];
+let grantedScopes: [string, boolean, boolean][] = [];
 let stopAllWatchesImpl = async (): Promise<void> => {};
 let readDirectoryImpl = async (_path: string, _maxDepth?: number) => [] as [];
 
@@ -59,16 +60,16 @@ mock.module("@/lib/tauri-api", () => ({
   readTextFile: async () => "",
   readTextFileLossy: async () => "",
   getFileMetadata: async () => ({
-    size: 0,
+    size: disk.size,
     is_dir: false,
     is_binary: false,
-    modified: null,
+    modified: disk.modified,
     extension: null,
   }),
   fileExists: async () => true,
   getCliArgs: async () => [],
-  grantAssetScope: async (path: string, isDir?: boolean) => {
-    grantedScopes.push([path, !!isDir]);
+  grantAssetScope: async (path: string, isDir: boolean, recursive = false) => {
+    grantedScopes.push([path, isDir, recursive]);
   },
   startFileWatch: (path: string, recursive?: boolean) => startFileWatchImpl(path, recursive),
   createFile: async () => {},
@@ -78,7 +79,21 @@ mock.module("@/lib/tauri-api", () => ({
   stopFileWatch: async () => {},
   stopAllWatches: () => stopAllWatchesImpl(),
   searchInProject: async () => [],
-  writeTextFile: (path: string, contents: string) => writeTextFileImpl(path, contents),
+  writeTextFile: async (
+    path: string,
+    contents: string,
+    encoding = "utf8",
+    expected?: [number, number],
+  ) => {
+    if (expected && (expected[0] !== disk.size || expected[1] !== disk.modified))
+      throw "file_changed";
+    await writeTextFileImpl(path, contents);
+    disk = {
+      size: encoding.startsWith("utf16") ? 2 + contents.length * 2 : new Blob([contents]).size,
+      modified: disk.modified + 1,
+    };
+    return [disk.size, disk.modified];
+  },
   pickFile: async () => null,
   pickSavePath: () => pickSavePathImpl(),
   pickFolder: async () => null,
@@ -123,6 +138,7 @@ function seedTab(tab: Tab) {
 
 describe("app-store save, close, and watcher invariants", () => {
   beforeEach(async () => {
+    disk = { size: 0, modified: 0 };
     writeTextFileImpl = async () => {};
     pickSavePathImpl = async () => null;
     loadFileImpl = (path: string) => makeFile(path);
@@ -177,8 +193,31 @@ describe("app-store save, close, and watcher invariants", () => {
     const ok = await useStore.getState().saveTab("D:/ws/bad.txt");
     expect(ok).toBe(false);
     expect(written).toBe(false);
-    expect(useStore.getState().fileError).toContain("not valid UTF-8");
+    expect(useStore.getState().fileError).toMatchObject({ key: "saveLossy" });
     expect(useStore.getState().tabs[0].draft).toBe("edited");
+  });
+
+  it("blocks Save As for non-text tabs before prompting", async () => {
+    const pick = mock(async () => "D:/copy");
+    pickSavePathImpl = pick;
+    for (const viewerType of ["image", "media", "unsupported"] as const) {
+      seedTab({ id: "D:/source", file: makeFile("D:/source", { viewerType, content: "" }) });
+      await useStore.getState().saveTabAs("D:/source");
+      expect(useStore.getState().fileError).toBe("save_text_only");
+    }
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it("keeps destination drafts intact even with different Windows path casing", async () => {
+    const tabs = ["D:/a.txt", "D:/b.txt"].map((id) => ({ id, file: makeFile(id), draft: id }));
+    useStore.setState({ tabs, activeTabId: tabs[0].id });
+    pickSavePathImpl = async () => "D:\\B.txt";
+    const write = mock(async () => {});
+    writeTextFileImpl = write;
+    await useStore.getState().saveTabAs(tabs[0].id);
+    expect(write).not.toHaveBeenCalled();
+    expect(useStore.getState().tabs).toEqual(tabs);
+    expect(useStore.getState().fileError).toBe("save_target_open");
   });
 
   it("keeps original tab and draft intact when saveTabAs fails", async () => {
@@ -196,7 +235,10 @@ describe("app-store save, close, and watcher invariants", () => {
     await useStore.getState().saveTabAs("D:/ws/orig.txt");
     expect(useStore.getState().tabs[0].id).toBe("D:/ws/orig.txt");
     expect(useStore.getState().tabs[0].draft).toBe("edited");
-    expect(useStore.getState().fileError).toContain("permission denied");
+    expect(useStore.getState().fileError).toMatchObject({
+      key: "saveFailed",
+      reason: expect.stringContaining("permission denied"),
+    });
   });
 
   it("saves dirty tab, clears draft, and suppresses self-write watcher echoes", async () => {
@@ -218,8 +260,12 @@ describe("app-store save, close, and watcher invariants", () => {
     expect(useStore.getState().tabs[0].file.content).toBe("updated content");
 
     // Immediate watcher event (even with Windows backslashes) is suppressed
-    useStore.getState().markFileChanged("D:\\ws\\app.ts");
+    useStore.getState().updateDraft("D:/ws/app.ts", "more edits");
+    await useStore.getState().markFileChanged("D:\\ws\\app.ts");
     expect(useStore.getState().changedFiles.size).toBe(0);
+    disk.modified++;
+    await useStore.getState().markFileChanged("D:/ws/app.ts");
+    expect(useStore.getState().changedFiles.has("D:/ws/app.ts")).toBe(true);
   });
 
   it("marks dirty tab as changed on external modification without overwriting draft", () => {
@@ -251,7 +297,10 @@ describe("app-store save, close, and watcher invariants", () => {
     await useStore.getState().resolvePendingClose("save");
     expect(useStore.getState().tabs.length).toBe(1);
     expect(useStore.getState().tabs[0].draft).toBe("unsaved");
-    expect(useStore.getState().fileError).toContain("disk full");
+    expect(useStore.getState().fileError).toMatchObject({
+      key: "saveFailed",
+      reason: expect.stringContaining("disk full"),
+    });
 
     useStore.getState().closeTab("D:/ws/note.md");
     await useStore.getState().resolvePendingClose("discard");
@@ -423,6 +472,7 @@ describe("app-store save, close, and watcher invariants", () => {
 
     await useStore.getState().saveTabAs("D:/ws/notes.txt");
     const savedTab = useStore.getState().tabs[0];
+    expect(grantedScopes).toContainEqual(["D:/ws", true, false]);
     expect(savedTab.id).toBe("D:/ws/notes.md");
     expect(savedTab.file.viewerType).toBe("markdown");
     expect(savedTab.previewMode).toBe(true);
@@ -461,9 +511,11 @@ describe("app-store save, close, and watcher invariants", () => {
       file: makeFile("D:/ws/concurrent.ts", { content: "v1" }),
       draft: "v2",
     });
-    useStore.getState().markFileChanged("D:/ws/concurrent.ts");
+    await useStore.getState().markFileChanged("D:/ws/concurrent.ts");
 
     const saving = useStore.getState().saveTab("D:/ws/concurrent.ts");
+    useStore.getState().pendingOverwrite?.resolve(true);
+    await Promise.resolve();
     useStore.getState().updateDraft("D:/ws/concurrent.ts", "v3");
     resolveWrite();
     expect(await saving).toBe(true);
@@ -472,6 +524,84 @@ describe("app-store save, close, and watcher invariants", () => {
     expect(updated.file.content).toBe("v2");
     expect(updated.draft).toBe("v3");
     expect(useStore.getState().changedFiles.size).toBe(0);
+  });
+
+  it("aborts close on overwrite cancellation, saves only after confirmation", async () => {
+    const id = "D:/ws/external.txt";
+    seedTab({ id, file: makeFile(id), draft: "mine" });
+    const write = mock(async () => {});
+    writeTextFileImpl = write;
+    const s = useStore.getState();
+    await s.markFileChanged(id);
+    s.closeTab(id);
+    const closing = s.resolvePendingClose("save");
+    expect(useStore.getState().pendingOverwrite?.path).toBe(id);
+    useStore.getState().pendingOverwrite?.resolve(false);
+    await closing;
+    expect(write).not.toHaveBeenCalled();
+    expect(useStore.getState().tabs[0]?.draft).toBe("mine");
+    const retry = s.saveTab(id);
+    useStore.getState().pendingOverwrite?.resolve(true);
+    expect(await retry).toBe(true);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the disk version even before the watcher fires", async () => {
+    const id = "D:/stale.txt";
+    seedTab({ id, file: makeFile(id, { modified: 1 }), draft: "mine" });
+    const saving = useStore.getState().saveTab(id);
+    await Promise.resolve();
+    expect(useStore.getState().pendingOverwrite?.path).toBe(id);
+    useStore.getState().pendingOverwrite?.resolve(false);
+    expect(await saving).toBe(false);
+    expect(useStore.getState().changedFiles.has(id)).toBe(true);
+  });
+
+  it("cancels app exit when a same-path Save conflicts", async () => {
+    const id = "D:/exit.txt";
+    seedTab({ id, file: makeFile(id), draft: "unsaved" });
+    const s = useStore.getState();
+    await s.markFileChanged(id);
+    await s.requestAppExit();
+    const closing = s.resolvePendingClose("save");
+    expect(useStore.getState().pendingOverwrite?.path).toBe(id);
+    useStore.getState().pendingOverwrite?.resolve(false);
+    await closing;
+    expect(useStore.getState().tabs[0]?.draft).toBe("unsaved");
+    expect(disk.size).toBe(0);
+  });
+
+  it("serializes writes per file and saves the latest draft", async () => {
+    const id = "D:/serial.txt";
+    seedTab({ id, file: makeFile(id), draft: "one" });
+    const writes: string[] = [];
+    let release!: () => void;
+    writeTextFileImpl = async (_, contents) => {
+      writes.push(contents);
+      if (contents === "one")
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+    };
+    const s = useStore.getState();
+    const first = s.saveTab(id);
+    s.updateDraft(id, "two");
+    const second = s.saveTab(id);
+    expect(writes).toEqual(["one"]);
+    release();
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    expect(writes).toEqual(["one", "two"]);
+    expect(useStore.getState().tabs[0]?.file.content).toBe("two");
+  });
+
+  it("keeps a tab open if a new draft arrives while saving on close", async () => {
+    const id = "D:/ws/close.txt";
+    seedTab({ id, file: makeFile(id, { encoding: "utf16le" }), draft: "ABC" });
+    writeTextFileImpl = async () => useStore.getState().updateDraft(id, "ABCD");
+    useStore.getState().closeTab(id);
+    await useStore.getState().resolvePendingClose("save");
+    expect(useStore.getState().tabs[0]?.draft).toBe("ABCD");
+    expect(useStore.getState().tabs[0]?.file.size).toBe(8);
   });
 
   it("deduplicates concurrent openFile calls for the same path", async () => {
@@ -537,8 +667,8 @@ describe("app-store save, close, and watcher invariants", () => {
     loadFileImpl = (path: string) => makeFile(path, { extension: ".md", viewerType: "markdown" });
     await useStore.getState().openFile("D:/docs/readme.md");
     expect(grantedScopes).toEqual([
-      ["D:/docs/readme.md", false],
-      ["D:/docs", false],
+      ["D:/docs/readme.md", false, false],
+      ["D:/docs", true, false],
     ]);
   });
 

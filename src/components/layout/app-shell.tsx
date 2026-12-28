@@ -3,6 +3,7 @@ import { animate, useReducedMotion } from "motion/react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { useTranslations } from "use-intl";
 
+import { ConfirmDialog } from "@kumix/ui/custom/confirm-dialog";
 import { EASE_DRAWER } from "@kumix/ui/lib/ease";
 import { Button } from "@kumix/ui/ui/button";
 import {
@@ -30,8 +31,24 @@ import { useStore } from "@/stores/app-store";
 function UnsavedChangesDialog() {
   const t = useTranslations("UnsavedDialog");
   const pendingClose = useStore((s) => s.pendingClose);
+  const overwrite = useStore((s) => s.pendingOverwrite);
   const resolvePendingClose = useStore((s) => s.resolvePendingClose);
   const tabs = useStore((s) => s.tabs);
+  if (overwrite)
+    return (
+      <ConfirmDialog
+        key={overwrite.path}
+        open
+        onOpenChange={(open) => {
+          if (!open) overwrite.resolve(false);
+        }}
+        title={t("overwriteTitle")}
+        description={t("overwriteDescription", { path: overwrite.path })}
+        confirmText={t("overwriteConfirm")}
+        cancelText={t("cancel")}
+        onConfirm={() => overwrite.resolve(true)}
+      />
+    );
   if (!pendingClose) return null;
   const names = pendingClose.tabIds
     .map((id) => tabs.find((t) => t.id === id)?.file.name)
