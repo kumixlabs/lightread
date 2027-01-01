@@ -1,3 +1,4 @@
+use notify_debouncer_mini::DebouncedEventBatch;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -59,11 +60,13 @@ pub async fn start_file_watch(
             move |res: notify_debouncer_mini::DebounceEventResult| {
                 // ponytail: debouncer-mini gives no event kinds; if remove-vs-write
                 // filtering ever matters, switch to notify-debouncer-full.
-                if let Ok(events) = res {
-                    let relevant = !recursive
-                        || events
+                if let Ok(batch) = res {
+                    let relevant = match batch {
+                        DebouncedEventBatch::Events(events) if recursive => events
                             .iter()
-                            .any(|ev| is_relevant_tree_event(&root_watch, &ev.path));
+                            .any(|ev| is_relevant_tree_event(&root_watch, &ev.path)),
+                        _ => true,
+                    };
                     if relevant {
                         let _ = app.emit(event_name, &event_path);
                     }
